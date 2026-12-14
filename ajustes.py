@@ -335,6 +335,7 @@ class Ajustes:
             "DISCORD_TECLA_MICROFONO": v("DISCORD_TECLA_MICROFONO", "ctrl+shift+m"),
             "DISCORD_TECLA_AURICULARES": v("DISCORD_TECLA_AURICULARES", "ctrl+shift+d"),
             "DISCORD_CANAL": v("DISCORD_CANAL", ""),
+            "DISCORD_ESPERA": n("DISCORD_ESPERA", "1.8"),
         }
         self.cambios = 0
         for clave, var in self.vars.items():
@@ -815,13 +816,16 @@ class Ajustes:
     def _discord(self):
         self.nota("Para silenciar el micrófono: en Discord > Ajustes de usuario > Atajos de teclado, agregá "
                   "«Activar/desactivar silencio» con la misma combinación que pongas acá. Unirse a canales de "
-                  "voz no necesita configuración: decí «unime al canal General».")
+                  "voz no necesita configuración: decí «unime al canal General». Funciona con el buscador de Discord "
+                  "(Ctrl+K): probalo a mano escribiendo el nombre del canal y apretando Enter.")
         campo(self.fila("Atajo de silenciar", "Ejemplo: ctrl+shift+m"),
               self.vars["DISCORD_TECLA_MICROFONO"], self.acento, 20).pack(anchor="w", ipady=4)
         campo(self.fila("Atajo de ensordecer", "Ejemplo: ctrl+shift+d"),
               self.vars["DISCORD_TECLA_AURICULARES"], self.acento, 20).pack(anchor="w", ipady=4)
         campo(self.fila("Canal por defecto", "Para cuando decís solo «unite a Discord»"),
               self.vars["DISCORD_CANAL"], self.acento, 20).pack(anchor="w", ipady=4)
+        Deslizador(self.fila("Espera del buscador", "Subilo si no llega a encontrar el canal antes de entrar"),
+                   self.vars["DISCORD_ESPERA"], 0.8, 4, 0.2, self.acento, "{:.1f} s").pack(anchor="w")
 
     # --- guardar ---
     def _formato(self, clave: str, var) -> str:
