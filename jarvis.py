@@ -2000,8 +2000,99 @@ def responder_pregunta(pregunta: str, con_web: bool | None = None) -> str | None
     return RespuestaIA(respuesta) if respuesta else None
 
 
+# --- Ollama se abre con Jarvis y se cierra con él ---------------------------
+OLLAMA_AUTO = os.getenv("JARVIS_OLLAMA_AUTO", "si").strip().lower() not in ("no", "0", "false")
+_ollama_cerrado = False
+
+
+def _ollama_responde() -> bool:
+    try:
+        ollama.list()
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _ruta_ollama() -> str | None:
+    import shutil
+
+    for ruta in (shutil.which("ollama"),
+                 Path(os.getenv("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "ollama.exe",
+                 Path(os.getenv("ProgramFiles", r"C:\Program Files")) / "Ollama" / "ollama.exe"):
+        if ruta and Path(ruta).is_file():
+            return str(ruta)
+    return None
+
+
+def iniciar_ollama() -> None:
+    """Si Ollama no está abierto, lo abre en segundo plano (sin ventana) y espera."""
+    if not OLLAMA_AUTO or _ollama_responde():
+        return
+    ruta = _ruta_ollama()
+    if not ruta:
+        raise RuntimeError("No encontré Ollama instalado. Descargalo de ollama.com e instalalo.")
+    print("  [ollama] Abriendo Ollama…")
+    sin_ventana = 0x08000000 if os.name == "nt" else 0   # CREATE_NO_WINDOW
+    subprocess.Popen([ruta, "serve"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, creationflags=sin_ventana)
+    limite = time.time() + 40
+    while time.time() < limite:
+        if _ollama_responde():
+            print("  [ollama] Listo.")
+            return
+        time.sleep(0.5)
+    raise RuntimeError("Abrí Ollama pero no respondió. Probá abrirlo a mano y volvé a iniciar Jarvis.")
+
+
+def cerrar_ollama() -> None:
+    """Cierra Ollama (el servidor, el ícono de la bandeja y el modelo cargado).
+    Así se libera la memoria de la placa de video al cerrar Jarvis."""
+    global _ollama_cerrado
+    if not OLLAMA_AUTO or _ollama_cerrado:
+        return
+    _ollama_cerrado = True
+    procesos = []
+    for p in psutil.process_iter(["name"]):
+        nombre = (p.info["name"] or "").lower()
+        if nombre.startswith("ollama") or nombre in ("llama-server.exe", "ollama_llama_server.exe"):
+            procesos.append(p)
+    if not procesos:
+        return
+    print("  [ollama] Cerrando Ollama…")
+    for p in procesos:
+        try:
+            p.terminate()
+        except psutil.Error:
+            pass
+    _, vivos = psutil.wait_procs(procesos, timeout=3)
+    for p in vivos:
+        try:
+            p.kill()
+        except psutil.Error:
+            pass
+
+
+def _cerrar_con_la_consola() -> None:
+    """Si cerrás la ventana negra (la X de la consola), también se cierra Ollama."""
+    import atexit
+
+    atexit.register(cerrar_ollama)
+    if os.name != "nt":
+        return
+    from ctypes import wintypes
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.DWORD)
+    def al_cerrar(evento):
+        if evento in (0, 1, 2, 5, 6):    # Ctrl+C, Ctrl+Pausa, cerrar ventana, cerrar sesión, apagar
+            cerrar_ollama()
+        return False                     # que Windows siga cerrando como siempre
+    _cerrar_con_la_consola.manejador = al_cerrar   # que no lo borre el recolector de basura
+    ctypes.windll.kernel32.SetConsoleCtrlHandler(al_cerrar, True)
+
+
 def verificar_ollama() -> None:
     """Chequea que Ollama esté abierto y que los modelos estén descargados."""
+    iniciar_ollama()
     try:
         instalados = {m.model for m in ollama.list().models}
     except Exception:  # noqa: BLE001
@@ -2696,6 +2787,7 @@ def bucle_voz() -> None:
 
 def main() -> None:
     global ui
+    _cerrar_con_la_consola()
     if MODO_TEXTO:
         bucle_texto()
         return
@@ -2705,6 +2797,7 @@ def main() -> None:
     ui = Interfaz()
     threading.Thread(target=bucle_voz, daemon=True).start()
     ui.run()       # la ventana ocupa el hilo principal hasta que la cerrás
+    cerrar_ollama()
     os._exit(0)    # al cerrar la ventana se cierra todo
 
 

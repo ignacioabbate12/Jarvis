@@ -74,6 +74,27 @@ SECCIONES = [
 
 
 # --- Colores ---------------------------------------------------------------------
+
+def asegurar_servidor_ollama(ruta: str) -> None:
+    """Para descargar modelos Ollama tiene que estar abierto: si no, lo abre sin ventana."""
+    import socket
+    import time as _t
+
+    try:
+        socket.create_connection(("127.0.0.1", 11434), timeout=1).close()
+        return
+    except OSError:
+        pass
+    subprocess.Popen([ruta, "serve"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, creationflags=0x08000000 if os.name == "nt" else 0)
+    for _ in range(30):
+        _t.sleep(0.5)
+        try:
+            socket.create_connection(("127.0.0.1", 11434), timeout=1).close()
+            return
+        except OSError:
+            pass
+
 def rgb(h: str):
     h = h.lstrip("#")
     return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
@@ -312,6 +333,7 @@ class Ajustes:
                 valor(self.texto, "JARVIS_INTERRUMPIR", "voz").lower(), valor(self.texto, "JARVIS_INTERRUMPIR", "voz").lower())),
             "JARVIS_AURICULARES": b("JARVIS_AURICULARES", "no"),
             "JARVIS_CANCELAR_ECO": b("JARVIS_CANCELAR_ECO", "si"),
+            "JARVIS_OLLAMA_AUTO": b("JARVIS_OLLAMA_AUTO", "si"),
             "JARVIS_COLOR_ORBE": v("JARVIS_COLOR_ORBE", "#50dcff"),
             "JARVIS_TAM_ORBE": n("JARVIS_TAM_ORBE", "1"),
             "JARVIS_POSICION_ORBE": v("JARVIS_POSICION_ORBE", "abajo_derecha"),
@@ -789,6 +811,8 @@ class Ajustes:
         caja.pack(anchor="w")
         campo(caja, self.vars["OLLAMA_MODEL"], self.acento, 18).pack(side="left", ipady=4)
         self.boton(caja, "Descargar", self._descargar_modelo).pack(side="left", padx=6)
+        Interruptor(self.fila("Abrir y cerrar Ollama", "Se abre con Jarvis y se cierra con él"),
+                    self.vars["JARVIS_OLLAMA_AUTO"], self.acento).pack(anchor="w")
         campo(self.fila("Modelo mientras jugás", "Vacío = el mismo. Uno chico responde más rápido"),
               self.vars["OLLAMA_MODEL_JUEGO"], self.acento, 18).pack(anchor="w", ipady=4)
         Selector(self.fila("Dónde corre el modelo"), self.vars["JARVIS_DISPOSITIVO"],
@@ -802,6 +826,7 @@ class Ajustes:
         ollama = shutil.which("ollama") or str(Path(os.environ.get("LOCALAPPDATA", "")) / "Programs/Ollama/ollama.exe")
         banderas = getattr(subprocess, "CREATE_NEW_CONSOLE", 0)
         try:
+            asegurar_servidor_ollama(ollama)
             subprocess.Popen(["cmd", "/k", ollama, "pull", modelo], creationflags=banderas)
         except Exception as e:  # noqa: BLE001
             self.lienzo.itemconfigure(self.i_estado, text=f"✗ NO PUDE ABRIR OLLAMA: {e}", fill=ROJO)

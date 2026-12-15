@@ -19,6 +19,27 @@ ENV = CARPETA / ".env"
 EJEMPLO = CARPETA / ".env.example"
 
 
+
+def asegurar_servidor_ollama(ruta: str) -> None:
+    """Para descargar modelos Ollama tiene que estar abierto: si no, lo abre sin ventana."""
+    import socket
+    import time as _t
+
+    try:
+        socket.create_connection(("127.0.0.1", 11434), timeout=1).close()
+        return
+    except OSError:
+        pass
+    subprocess.Popen([ruta, "serve"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, creationflags=0x08000000 if os.name == "nt" else 0)
+    for _ in range(30):
+        _t.sleep(0.5)
+        try:
+            socket.create_connection(("127.0.0.1", 11434), timeout=1).close()
+            return
+        except OSError:
+            pass
+
 def poner(texto: str, clave: str, valor: str) -> str:
     """Cambia CLAVE=... en el texto del .env (o la agrega al final)."""
     linea = f"{clave}={valor}"
@@ -84,6 +105,7 @@ def main() -> None:
     ollama = ruta_ollama()
     if ollama:
         print(f"\nDescargando el cerebro local ({modelo}). La primera vez tarda varios minutos...")
+        asegurar_servidor_ollama(ollama)
         subprocess.run([ollama, "pull", modelo])
     else:
         print("\n⚠ No encontré Ollama. Instalalo desde https://ollama.com/download y después")

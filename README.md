@@ -224,7 +224,7 @@ Si un juego no se detecta, agregá el nombre de su proceso en `JARVIS_JUEGOS` de
 🔊 Voz de Jarvis ◀── Voz neural + efecto ◀───┘
 ```
 
-- **Ollama** corre en tu placa de video: gratis y sin límites.
+- **Ollama** corre en tu placa de video: gratis y sin límites. Se abre solo cuando iniciás Jarvis y se cierra cuando lo cerrás, así no te ocupa memoria de la placa (se puede desactivar en Ajustes ▸ Inteligencia).
 - **Groq** (opcional) se usa para entender la voz y para las preguntas difíciles. Es gratis, con un límite diario muy amplio.
 - Si no hay internet, Jarvis sigue funcionando con lo local.
 
