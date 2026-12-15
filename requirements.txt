@@ -11,3 +11,4 @@ comtypes
 edge-tts
 av
 spotipy
+python-docx

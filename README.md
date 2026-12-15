@@ -27,6 +27,9 @@ Lo despertás con la voz, controla tu PC, pone música, te une a Discord y respo
 | 🖥️ **Controla tu PC** | Abre y cierra programas, páginas y carpetas, sube o baja el volumen y ejecuta comandos (siempre te pide confirmación). |
 | 🎵 **Spotify** | *"Poné Bohemian Rhapsody de Queen"*, tus playlists, pausar, siguiente, *"¿qué canción es esta?"* (necesita Premium). |
 | 🎮 **Discord** | Silencia el micrófono y te une a tus canales de voz. |
+| 🌐 **Navegador y web** | Pestañas, videos de YouTube directo, búsquedas en sitios, resumir la página que estás viendo e **investigaciones** con informe y fuentes. |
+| ✍️ **Escribe por vos** | Dicta o redacta texto donde tengas el cursor, crea documentos (Word, texto, tablas) y toma notas. |
+| ⏰ **Extras** | Recordatorios y temporizadores (con aviso por voz y notificación), clima, capturas de pantalla y trabajar con lo que copiaste. |
 | 🧠 **Responde preguntas** | Las acciones las resuelve una IA local (gratis, en tu PC) y las preguntas difíciles, una IA más potente en la nube. |
 | 🔵 **Orbe holográfica** | Flota sobre el escritorio y reacciona a tu voz y a la suya. Mientras jugás, se esconde. |
 | 🗣️ **Voz y personalidad** | Voz natural, formal y con humor seco, estilo mayordomo de película. Te llama *"señor"* (se puede cambiar). |
@@ -91,6 +94,17 @@ Ya viene configurado para actualizarse desde **[github.com/ignacioabbate12/Jarvi
 | Música | *"Poné Starman de David Bowie"*, *"pausá"*, *"siguiente"* |
 | Discord | *"Silenciá el micrófono"*, *"unime al canal General"* |
 | Preguntar | *"Explicame cómo funciona un agujero negro"* |
+| Navegador | *"Abrí una pestaña nueva"*, *"cerrá esta pestaña"*, *"volvé atrás"*, *"recargá la página"*, *"bajá la página"* |
+| YouTube | *"Poné el tráiler de Dune 2 en YouTube"* (lo reproduce directo) |
+| Buscar en un sitio | *"Buscá zapatillas en Mercado Libre"*, *"buscá en Wikipedia Alan Turing"*, *"buscá pizzerías en Google Maps"* |
+| La página que estás viendo | *"Resumime esta página"*, *"¿qué dice esta página sobre el envío?"* |
+| Escribir donde está el cursor | *"Escribí: hola, ¿cómo andás?"* (dictado) · *"escribí un mail a Juan diciendo que llego tarde"* (lo redacta) |
+| Archivos y notas | *"Creá un documento Word con una lista de compras"*, *"anotá que tengo que comprar pilas"*, *"leeme mis notas"* |
+| Investigar | *"Investigá cuál es la mejor placa de video calidad precio"* (te dice un resumen y abre un informe con fuentes) |
+| Recordatorios | *"Recordame en 10 minutos sacar la pizza"*, *"poné un temporizador de 5 minutos"*, *"recordame a las 18:30 que tengo médico"* |
+| Clima | *"¿Cómo está el clima?"*, *"¿va a llover mañana?"*, *"¿qué temperatura hace en Córdoba?"* |
+| Captura | *"Sacá una captura de pantalla"* (se guarda en Imágenes/Jarvis y queda copiada) |
+| Lo que copiaste | *"Leeme lo que copié"*, *"resumí lo que copié"*, *"traducí lo que copié al inglés"*, *"corregí lo que copié"* |
 | Cortarlo | Hablale encima mientras responde (o decí *"no, no, no"*) |
 | Dormirlo | *"Dormite"* (o se duerme solo después de 20 segundos sin hablarle) |
 
@@ -112,7 +126,8 @@ Abrí **Ajustes de Jarvis** desde el escritorio (o hacé clic derecho en la orbe
 | **Micrófono** | Qué micrófono usar, sensibilidad, reconocimiento de voz |
 | **Inteligencia** | Clave de Groq (con botón para probarla), modelos, modo juego |
 | **Spotify** | Client ID y botón para conectar tu cuenta |
-| **Discord** | Atajos para silenciar y canal por defecto |
+| **Discord** | Conexión directa, servidor preferido y atajos de respaldo |
+| **Sistema** | Versión, tu ciudad (para el clima) y botón para actualizar |
 
 Cuando termines, tocá **Guardar y reiniciar Jarvis**.
 
@@ -133,6 +148,7 @@ Los Ajustes guardan todo en el archivo **`.env`**, que también se puede editar 
 | `OLLAMA_MODEL` | El modelo de IA local |
 | `JARVIS_TAM_ORBE` | Tamaño de la orbe (`1` = normal) |
 | `JARVIS_COLOR_ORBE` | Color de la orbe (`#50dcff`) |
+| `JARVIS_CIUDAD` | Tu ciudad, para el clima |
 
 </details>
 
@@ -304,6 +320,7 @@ Tu Windows no aceptó la transparencia y Jarvis entró en el modo de respaldo. A
 | `conectar_discord.py` | Conecta tu Discord (una vez) |
 | `discord_rpc.py` | Conexión directa con Discord |
 | `eco.py` | Cancelación de eco (para usar con parlantes) |
+| `habilidades.py` | Navegador, archivos, escritura, investigaciones, recordatorios, clima, capturas |
 | `probar_microfono.py` | Prueba tu micrófono |
 | `probar_voz.py` | Escuchá y compará voces |
 | `.env.example` | Configuración de ejemplo |

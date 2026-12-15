@@ -8,3 +8,4 @@ __pycache__/
 .discord_historial.json
 respaldos/
 .eco_aprendido.npz
+.recordatorios.json

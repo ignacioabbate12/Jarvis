@@ -344,6 +344,7 @@ class Ajustes:
             "DISCORD_CLIENT_SECRET": v("DISCORD_CLIENT_SECRET", ""),
             "DISCORD_SERVIDOR": v("DISCORD_SERVIDOR", ""),
             "JARVIS_REPO": v("JARVIS_REPO", "ignacioabbate12/Jarvis"),
+            "JARVIS_CIUDAD": v("JARVIS_CIUDAD", ""),
         }
         self.cambios = 0
         for clave, var in self.vars.items():
@@ -865,6 +866,8 @@ class Ajustes:
             if (CARPETA / "version.txt").exists() else "desconocida"
         f = self.fila("Versión instalada")
         tk.Label(f, text=version, font=F_DATO, bg=PANEL, fg=self.acento()).pack(anchor="w")
+        campo(self.fila("Tu ciudad", "Para el clima (\"¿cómo está el clima?\")"),
+              self.vars["JARVIS_CIUDAD"], self.acento, 24).pack(anchor="w", ipady=4)
         campo(self.fila("Repositorio de GitHub", "De donde se bajan las actualizaciones (usuario/repo o el link)"),
               self.vars["JARVIS_REPO"], self.acento, 34).pack(anchor="w", ipady=4)
         self.nota("Actualizar baja la última versión, reemplaza solo los archivos del programa y guarda una copia "

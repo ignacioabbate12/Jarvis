@@ -1630,12 +1630,25 @@ if SPOTIFY_CLIENT_ID:
     HERRAMIENTAS += [spotify_reproducir, spotify_control]
 if GROQ_API_KEY:  # sin clave, Ollama responde todo solo
     HERRAMIENTAS.append(preguntar_experto)
+
+CIUDAD = os.getenv("JARVIS_CIUDAD", "").strip()  # para el clima
+cola_avisos: queue.Queue = queue.Queue()        # recordatorios que hay que decir
+
+# Habilidades extra (navegador, archivos, escritura, investigación, recordatorios, clima…)
+import habilidades as hab  # noqa: E402
+
+HABILIDADES = [hab.navegador, hab.youtube_reproducir, hab.buscar_en_sitio, hab.leer_pagina,
+               hab.crear_archivo, hab.anotar, hab.leer_notas, hab.escribir, hab.investigar,
+               hab.recordatorio, hab.recordatorio_a_las, hab.cancelar_recordatorios, hab.clima,
+               hab.captura_pantalla, hab.portapapeles]
+HERRAMIENTAS += [herramienta(f) for f in HABILIDADES]
 HERRAMIENTAS_POR_NOMBRE = {f.__name__: f for f in HERRAMIENTAS}
 # Acciones cuyo resultado ya es una frase lista para decir: no hace falta
 # volver a preguntarle al modelo (ahorra una vuelta entera, la mitad del tiempo).
 RESPUESTA_DIRECTA = {"buscar_google", "abrir_web", "abrir_app", "cerrar_app",
                      "abrir_carpeta", "volumen", "spotify_reproducir", "spotify_control",
-                     "discord_microfono", "discord_unirse_canal", "discord_salir_canal"}
+                     "discord_microfono", "discord_unirse_canal", "discord_salir_canal",
+                     *[f.__name__ for f in HABILIDADES]}
 
 INSTRUCCIONES = """Sos Jarvis, un asistente de voz que controla una PC con Windows.
 Respondé siempre en español rioplatense. Tus respuestas se leen en voz alta, así
@@ -1647,6 +1660,10 @@ no pidas confirmación vos antes de llamarlas.
 Si una herramienta devuelve un error o el usuario cancela, decilo en una frase.
 Si te piden algo que no podés hacer con tus herramientas, decilo.
 Cuando resumas la salida de un comando, contá solo lo importante.
+También podés: controlar el navegador, poner videos de YouTube, buscar en sitios,
+leer la página abierta, crear archivos, anotar, escribir o redactar texto donde
+está el cursor, investigar en internet, poner recordatorios, decir el clima,
+sacar capturas y trabajar con lo que el usuario copió. Usá esas herramientas.
 Si tenés la herramienta preguntar_experto, usala para toda pregunta que pida
 una respuesta elaborada (explicar, aconsejar, redactar, comparar, resolver).
 Para controlar la PC o charla corta, respondé vos."""
@@ -1884,6 +1901,34 @@ def responder(mensajes: list, pedido: str) -> str:
     return "Me trabé intentando hacer eso. Probá pedírmelo de otra forma."
 
 
+def ia_texto(prompt: str, sistema: str = "", largo: int = 1500) -> str:
+    """IA para tareas de texto (redactar, resumir, investigar): Groq si hay clave
+    (mejor y más rápido); si no, o si falla, el modelo local de Ollama."""
+    mensajes = ([{"role": "system", "content": sistema}] if sistema else []) + [{"role": "user", "content": prompt}]
+    if GROQ_API_KEY:
+        import httpx
+
+        cuerpo = {"model": GROQ_MODELO, "messages": mensajes, "temperature": 0.5, "max_completion_tokens": largo}
+        if "gpt-oss" in GROQ_MODELO:
+            cuerpo["reasoning_effort"] = "low"
+        try:
+            r = httpx.post("https://api.groq.com/openai/v1/chat/completions",
+                           headers={"Authorization": f"Bearer {GROQ_API_KEY}"}, json=cuerpo, timeout=60)
+            if r.status_code == 200:
+                return (r.json()["choices"][0]["message"].get("content") or "").strip()
+            print(f"  [ia] Groq devolvió {r.status_code}; uso el modelo local.")
+        except httpx.HTTPError as e:
+            print(f"  [ia] Sin conexión con Groq ({e.__class__.__name__}); uso el modelo local.")
+    try:
+        with gestor.lock:
+            r = ollama.chat(model=gestor.modelo(), messages=mensajes, keep_alive=-1,
+                            options={**gestor.opciones(), "num_ctx": 16384, "num_predict": largo})
+        return re.sub(r"<think>.*?</think>", "", r.message.content or "", flags=re.S).strip()
+    except Exception as e:  # noqa: BLE001
+        print(f"  [ia] El modelo local tampoco respondió: {e}")
+        return ""
+
+
 def verificar_ollama() -> None:
     """Chequea que Ollama esté abierto y que los modelos estén descargados."""
     try:
@@ -1939,6 +1984,10 @@ def al_estilo(texto: str) -> str:
     T = TRATAMIENTO
     t = texto.strip().rstrip(".")
     reglas = [
+        (r"(?:Abrí una pestaña nueva|Cerré la pestaña|Reabrí la última pestaña que cerraste|Pasé a la pestaña siguiente|"
+         r"Volví a la pestaña anterior|Volví a la página anterior|Fui a la página siguiente|Recargué la página|Bajé|Subí|"
+         r"Fui al principio de la página|Fui al final de la página|Agrandé la página|Achiqué la página|"
+         r"Dejé la página en tamaño normal)", lambda m: f"Hecho, {T}."),
         (r"Abrí Google con la búsqueda: (.+)", lambda m: f"Buscando {m[1]} en la red, {T}."),
         (r"Abrí YouTube con la búsqueda: (.+)", lambda m: f"Buscando {m[1]} en YouTube, {T}."),
         (r"Abrí la carpeta (.+)", lambda m: f"Abriendo la carpeta {m[1]}, {T}."),
@@ -1952,6 +2001,13 @@ def al_estilo(texto: str) -> str:
         (r"Hoy es (.+)", lambda m: f"Hoy es {m[1]}, {T}."),
         (r"Cerré (.+)", lambda m: f"{re.sub(r'(?i)[.]exe', '', m[1])} cerrado, {T}."),
         (r"El usuario canceló.*", lambda m: f"Cancelado, {T}."),
+        (r"Listo, te aviso (.+)", lambda m: f"Entendido, {T}. Le aviso {m[1]}."),
+        (r"Lo anoté", lambda m: f"Anotado, {T}."),
+        (r"Puse en YouTube: (.+)", lambda m: f"Reproduciendo {m[1]} en YouTube, {T}."),
+        (r"Busqué (.+) en (.+)", lambda m: f"Resultados de {m[1]} en {m[2]}, {T}."),
+        (r"Creé el archivo (.+?) en Documentos.*", lambda m: f"Archivo {m[1]} creado y abierto, {T}."),
+        (r"Listo, lo (?:redacté y lo )?escribí", lambda m: f"Escrito, {T}."),
+        (r"Saqué la captura.*", lambda m: f"Captura guardada en Imágenes, {T}."),
         (r"Puse (.+) en Spotify", lambda m: random.choice([f"Reproduciendo {m[1]}, {T}.", f"{m[1]}. Excelente elección, {T}."])),
         (r"Pausé la música", lambda m: f"Música en pausa, {T}."),
         (r"Volví a poner la música", lambda m: f"Reanudando, {T}."),
@@ -1984,6 +2040,93 @@ def _numero(t: str) -> int | None:
     return int(m.group(1)) if m else None
 
 
+NUMEROS_PALABRA = {"un": 1, "una": 1, "uno": 1, "dos": 2, "tres": 3, "cuatro": 4, "cinco": 5, "seis": 6,
+                   "siete": 7, "ocho": 8, "nueve": 9, "diez": 10, "quince": 15, "veinte": 20,
+                   "treinta": 30, "cuarenta": 40, "cuarenta y cinco": 45, "media": 0.5, "medio": 0.5}
+
+
+def _numero_palabra(texto: str) -> float | None:
+    texto = texto.strip()
+    if re.fullmatch(r"\d+(?:[.,]\d+)?", texto):
+        return float(texto.replace(",", "."))
+    return NUMEROS_PALABRA.get(texto)
+
+
+def _resto(pedido: str, palabras_t: int) -> str:
+    """El final del pedido ORIGINAL (con tildes y mayúsculas) a partir de la
+    palabra número `palabras_t` del texto normalizado."""
+    palabras = pedido.strip().split()
+    while palabras and normalizar(re.sub(r"[^\w]", "", palabras[0])) in ("jarvis", "che", "dale", ""):
+        palabras = palabras[1:]
+    return " ".join(palabras[palabras_t:]).strip(" ,.")
+
+
+def atajo_habilidades(pedido: str, t: str) -> str | None:
+    """Atajos para las habilidades nuevas (antes del resto, porque capturan
+    texto libre que puede tener "y" adentro)."""
+    def contenido(m) -> str:
+        return _resto(pedido, len(t[:m.start(m.lastindex)].split()))
+
+    # Recordatorios y temporizadores
+    m = re.match(r"(?:recordame|recordarme|avisame|acordame|recorda)(?: que)? (?:en|dentro de) "
+                 r"(\d+(?:[.,]\d+)?|un|una|uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|quince|veinte|"
+                 r"treinta|cuarenta|media|medio) (segundos?|minutos?|horas?)(?: (?:que|de|para|a))? ?(.*)", t)
+    if m:
+        n = _numero_palabra(m.group(1)) or 1
+        minutos = n / 60 if m.group(2).startswith("seg") else n * 60 if m.group(2).startswith("hora") else n
+        mensaje = _resto(pedido, len(t[:m.start(3)].split())) if m.group(3) else "se terminó el tiempo"
+        return hab.recordatorio(minutos=minutos, mensaje=mensaje)
+    m = re.match(r"(?:pone|poneme|arranca|activa)? ?(?:un )?(?:temporizador|timer|cronometro|alarma) "
+                 r"(?:de|por|en) (\d+(?:[.,]\d+)?|un|una|dos|tres|cuatro|cinco|diez|quince|veinte|treinta|media) "
+                 r"(segundos?|minutos?|horas?)", t)
+    if m:
+        n = _numero_palabra(m.group(1)) or 1
+        minutos = n / 60 if m.group(2).startswith("seg") else n * 60 if m.group(2).startswith("hora") else n
+        return hab.recordatorio(minutos=minutos, mensaje="se terminó el tiempo del temporizador")
+    m = re.match(r"(?:recordame|avisame|acordame|recorda)(?: que)? a las (\d{1,2})(?:(?::| y | )(\d{2}))?"
+                 r"(?: (?:de la manana|de la tarde|de la noche|hs|horas))?(?: (?:que|de|para|a))? ?(.*)", t)
+    if m:
+        hora, minuto = int(m.group(1)), int(m.group(2) or 0)
+        if re.search(r"de la (tarde|noche)", t) and hora < 12:
+            hora += 12
+        mensaje = _resto(pedido, len(t[:m.start(3)].split())) if m.group(3) else "es la hora"
+        return hab.recordatorio_a_las(hora=hora, minuto=minuto, mensaje=mensaje)
+    if re.fullmatch(r"(?:cancela|borra|elimina|saca)(?: todos)? (?:los |mis )?(?:recordatorios|temporizadores|alarmas)", t):
+        return hab.cancelar_recordatorios()
+
+    # Escribir donde está el cursor
+    m = re.match(r"(?:escribi|escribime|escribe|tipea|tipeame|dicta)(?: esto| lo siguiente)? (.+)", t)
+    if m:
+        resto = contenido(m)
+        redactar = bool(re.match(r"(?:un|una|el|la) (?:mail|email|correo|mensaje|texto|respuesta|carta|parrafo|"
+                                 r"tweet|post|comentario|resumen|nota|descripcion|presentacion|invitacion)\b",
+                                 m.group(1)))
+        return hab.escribir(texto=resto, redactar=redactar)
+
+    # Anotar y leer notas
+    m = re.match(r"(?:anota|anotame|apunta|apuntame|toma nota|guarda una nota)(?: que| de)? (.+)", t)
+    if m:
+        return hab.anotar(texto=contenido(m))
+    if re.fullmatch(r"(?:lee|leeme|decime|cuales son)(?: mis| las)? (?:ultimas )?notas", t):
+        return hab.leer_notas(cantidad=5)
+
+    # Investigar
+    m = re.match(r"(?:investiga|investigame|averigua|averiguame|hace una investigacion|haceme una investigacion|"
+                 r"busca informacion|buscame informacion)(?: sobre| acerca de| de| que)? (.+)", t)
+    if m:
+        return hab.investigar(tema=contenido(m))
+
+    # Crear archivos
+    m = re.match(r"(?:crea|creame|haceme|hace|arma|armame|genera|generame) (?:un|una) "
+                 r"(archivo|documento|word|txt|texto|lista|tabla|excel|csv|planilla|pagina web|html|markdown)\b ?(.*)", t)
+    if m:
+        tipo = m.group(1)
+        formato = ("word" if tipo in ("word", "documento") else "csv" if tipo in ("tabla", "excel", "csv", "planilla")
+                   else "html" if tipo in ("pagina web", "html") else "markdown" if tipo == "markdown" else "txt")
+        return hab.crear_archivo(descripcion=_resto(pedido, 1), formato=formato)
+    return None
+
+
 def atajo(pedido: str) -> str | None:
     """Si el pedido es uno de los comunes, lo hace y devuelve la respuesta.
     Si no, devuelve None y el pedido va al modelo."""
@@ -1993,6 +2136,9 @@ def atajo(pedido: str) -> str | None:
     t = re.sub(r"\s*\b(?:por favor|porfa|porfis)\b\s*", " ", t).strip()
     if not t:
         return None
+    respuesta = atajo_habilidades(pedido, t)
+    if respuesta is not None:
+        return respuesta
     # Varios pedidos juntos ("abrí Spotify y subí el volumen"): mejor el modelo.
     if re.search(r"\b(y|despues|luego|tambien)\b", t) and len(t.split()) > 3:
         return None
@@ -2045,6 +2191,78 @@ def atajo(pedido: str) -> str | None:
     if m and ("canal" in t or "discord" in t):
         nombre = m.group(1).strip()
         return discord_unirse_canal(canal="" if nombre == "discord" else nombre, servidor=(m.group(2) or "").strip())
+
+    # Navegador
+    acciones_nav = [
+        (r"(?:abri )?(?:una )?(?:nueva pestana|pestana nueva)|abri una pestana", "nueva_pestana"),
+        (r"cerra (?:la |esta )?pestana", "cerrar_pestana"),
+        (r"(?:reabri|volve a abrir) (?:la )?(?:ultima )?pestana", "reabrir_pestana"),
+        (r"(?:siguiente|proxima|otra) pestana|pasa de pestana", "siguiente_pestana"),
+        (r"pestana anterior", "anterior_pestana"),
+        (r"(?:volve|anda|ir) (?:para )?atras|pagina anterior|atras", "atras"),
+        (r"(?:anda|ir) (?:para )?adelante|pagina siguiente", "adelante"),
+        (r"(?:recarga|actualiza|refresca)(?: la pagina)?", "recargar"),
+        (r"(?:baja|bajame|scrollea)(?: la pagina| un poco| para abajo)+|scrollea", "bajar"),
+        (r"(?:subi|subime|scrollea)(?: la pagina| un poco| para arriba)+", "subir"),
+        (r"(?:anda|ir|volve) (?:al principio|arriba de todo)(?: de la pagina)?", "arriba_de_todo"),
+        (r"(?:anda|ir) (?:al final|abajo de todo)(?: de la pagina)?", "abajo_de_todo"),
+        (r"(?:agranda|acerca)(?: la pagina)?|mas zoom", "acercar"),
+        (r"(?:achica|aleja)(?: la pagina)?|menos zoom", "alejar"),
+        (r"(?:pone |activa |saca )?(?:la )?pantalla completa", "pantalla_completa"),
+        (r"(?:guarda|agrega)(?: (?:esta|la) pagina)? (?:en|a) (?:favoritos|marcadores)", "guardar_favorito"),
+    ]
+    for patron, accion in acciones_nav:
+        if re.fullmatch(patron, t):
+            return hab.navegador(accion=accion)
+
+    # YouTube: poner un video directo
+    m = re.fullmatch(r"(?:pone|poneme|reproduci|reproducime|pasa|pasame|mostrame)(?: el video de| el video| un video de)? "
+                     r"(?:en youtube (.+)|(.+?) en youtube)", t) or \
+        re.fullmatch(r"(?:pone|poneme|reproduci|mostrame) el video de (.+)", t)
+    if m:
+        consulta = next(g for g in m.groups() if g)
+        return hab.youtube_reproducir(busqueda=consulta)
+
+    # Buscar dentro de un sitio
+    sitios = (r"youtube|google|imagenes|google imagenes|noticias|google maps|maps|el mapa|wikipedia|mercado libre|"
+              r"mercadolibre|amazon|github|reddit|steam|twitch|spotify|netflix|twitter|x|el traductor|traductor")
+    m = re.fullmatch(rf"(?:busca|buscame|buscar) (.+?) en ({sitios})", t) or \
+        re.fullmatch(rf"(?:busca|buscame|buscar) en ({sitios}) (.+)", t)
+    if m:
+        a, b = m.groups()
+        sitio, consulta = (b, a) if re.fullmatch(sitios, b) else (a, b)
+        sitio = re.sub(r"^el ", "", sitio)
+        return hab.buscar_en_sitio(sitio=sitio, busqueda=consulta)
+
+    # Leer / resumir la página que estás viendo
+    if re.fullmatch(r"(?:resumi|resumime|lee|leeme|explicame|traduci|traduceme)(?: (?:esta|la|esa))? (?:pagina|nota|articulo)"
+                    r"(?: (?:que estoy viendo|abierta|actual))?(?: al \w+)?", t) \
+            or re.match(r"que dice (?:esta|la|esa) (?:pagina|nota|articulo)", t):
+        return hab.leer_pagina(pedido=pedido)
+
+    # Clima
+    m = (re.fullmatch(r"(?:como esta|que tal|como va a estar|decime|como viene)? ?el (?:clima|tiempo)"
+                      r"(?: (hoy|manana|ahora))?(?: en (.+?))?(?: (hoy|manana))?", t)
+         or re.fullmatch(r"(?:que tiempo|cuantos grados|que temperatura) (?:hace|va a hacer)(?: (hoy|manana|ahora))?"
+                         r"(?: en (.+?))?(?: (hoy|manana))?", t)
+         or re.fullmatch(r"(?:va a llover|llueve)(?: (hoy|manana))?(?: en (.+?))?(?: (hoy|manana))?", t))
+    if m:
+        dia = "manana" if "manana" in t else "hoy" if ("hoy" in t or "llover" in t) else "ahora"
+        ciudad = m.group(2) or ""
+        return hab.clima(ciudad=ciudad, dia=dia)
+
+    # Captura de pantalla
+    if re.fullmatch(r"(?:saca|sacame|hace|haceme|toma)(?: una)? (?:captura|screenshot|foto)(?: de (?:la )?pantalla)?", t):
+        return hab.captura_pantalla()
+
+    # Portapapeles
+    m = re.fullmatch(r"(lee|leeme|resumi|resumime|traduci|traduceme|explicame|explica|corregi|corregime)"
+                     r" (?:lo que (?:copie|tengo copiado)|el texto copiado|el portapapeles|lo copiado)(?: al (\w+))?", t)
+    if m:
+        verbo = m.group(1)
+        accion = ("leer" if verbo.startswith("le") else "resumir" if verbo.startswith("resum")
+                  else "traducir" if verbo.startswith("traduc") else "corregir" if verbo.startswith("corre") else "explicar")
+        return hab.portapapeles(accion=accion, detalle=m.group(2) or "")
 
     # Spotify (solo si está configurado)
     if SPOTIFY_CLIENT_ID:
@@ -2166,6 +2384,11 @@ def preparar() -> None:
     if os.name == "nt":
         print("Cargando la lista de aplicaciones...")
         obtener_apps_instaladas()
+    documentos = ruta_carpeta_windows(CARPETAS_CONOCIDAS["documentos"][0]) or Path.home() / "Documents"
+    imagenes = ruta_carpeta_windows(CARPETAS_CONOCIDAS["imagenes"][0]) or Path.home() / "Pictures"
+    hab.iniciar(ia=ia_texto, decir=hablar, avisar=cola_avisos.put, documentos=documentos, imagenes=imagenes,
+                al_frente=_proceso_al_frente if os.name == "nt" else (lambda: ""),
+                traer=traer_al_frente, ciudad=CIUDAD)
 
 
 def atender(mensajes: list, pedido: str) -> None:
@@ -2205,6 +2428,12 @@ def bucle_texto() -> None:
             break
         except Exception as e:  # noqa: BLE001
             print(f"  [error] {e}")
+
+
+def al_estilo_aviso(texto: str) -> str:
+    if ESTILO_JARVIS and texto.startswith("Recordatorio: "):
+        return f"{TRATAMIENTO.capitalize()}, le recuerdo: {texto[len('Recordatorio: '):]}"
+    return texto
 
 
 def bucle_voz() -> None:
@@ -2249,6 +2478,12 @@ def bucle_voz() -> None:
         try:
             evento = oido.siguiente(1.0)
             if evento is None:
+                try:
+                    aviso = cola_avisos.get_nowait()
+                    hablar(al_estilo_aviso(aviso))
+                    ui.set_estado("escuchando" if despierto else "dormido")
+                except queue.Empty:
+                    pass
                 if despierto and time.time() - ultimo > ESPERA:
                     dormir()
                 continue
