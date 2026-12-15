@@ -31,7 +31,7 @@ Lo despertás con la voz, controla tu PC, pone música, te une a Discord y respo
 | ✍️ **Escribe por vos** | Dicta o redacta texto donde tengas el cursor, crea documentos (Word, texto, tablas) y toma notas. |
 | 🪟 **Ventanas** | Minimiza, maximiza, trae adelante o cierra ventanas, pone YouTube en pantalla completa y las acomoda a un costado o en la otra pantalla. Encuentra pestañas aunque no estén a la vista. |
 | ⏰ **Extras** | Recordatorios y temporizadores (con aviso por voz y notificación), clima, capturas de pantalla y trabajar con lo que copiaste. |
-| 🧠 **Responde preguntas** | Las acciones las resuelve una IA local (gratis, en tu PC) y las preguntas difíciles, una IA más potente en la nube. |
+| 🧠 **Responde preguntas** | Le preguntás cualquier cosa y te contesta hablando (no te abre Google). Si es algo de hoy —precios, resultados, noticias— busca en internet antes de responder. Las acciones las resuelve una IA local y las preguntas, una IA más potente en la nube. |
 | 🔵 **Orbe holográfica** | Flota sobre el escritorio y reacciona a tu voz y a la suya. Mientras jugás, se esconde. |
 | 🗣️ **Voz y personalidad** | Voz natural, formal y con humor seco, estilo mayordomo de película. Te llama *"señor"* (se puede cambiar). |
 
@@ -94,7 +94,7 @@ Ya viene configurado para actualizarse desde **[github.com/ignacioabbate12/Jarvi
 | Buscar | *"Buscá recetas de empanadas"*, *"buscá en YouTube música lofi"* |
 | Música | *"Poné Starman de David Bowie"*, *"pausá"*, *"siguiente"* |
 | Discord | *"Silenciá el micrófono"*, *"unime al canal General"* |
-| Preguntar | *"Explicame cómo funciona un agujero negro"* |
+| Preguntar | *"¿Qué es un agujero negro?"*, *"¿cuánto está el dólar hoy?"*, *"¿y cuánto mide?"* (recuerda de qué venían hablando). Para abrir Google, decí *"buscá en Google …"* |
 | Navegador | *"Abrí una pestaña nueva"*, *"cerrá esta pestaña"*, *"volvé atrás"*, *"recargá la página"*, *"bajá la página"* |
 | YouTube | *"Poné el tráiler de Dune 2 en YouTube"* (lo reproduce directo) |
 | Buscar en un sitio | *"Buscá zapatillas en Mercado Libre"*, *"buscá en Wikipedia Alan Turing"*, *"buscá pizzerías en Google Maps"* |

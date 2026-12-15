@@ -831,7 +831,9 @@ def herramienta(funcion):
 # --- 1. Buscar en Google ----------------------------------------------------
 @herramienta
 def buscar_google(consulta: str) -> str:
-    """Busca algo en Google abriendo el navegador predeterminado.
+    """Abre Google en el navegador con una búsqueda. Usala SOLO si el usuario
+    pide explícitamente buscar en Google o ver resultados en el navegador.
+    Para responder preguntas NO la uses: respondé vos o con preguntar_experto.
 
     Args:
         consulta: Lo que hay que buscar, por ejemplo "clima en Roma".
@@ -1538,9 +1540,12 @@ def discord_unirse_canal(canal: str, servidor: str = "") -> str:
 # --- 9. Respuestas elaboradas con Groq --------------------------------------
 INSTRUCCIONES_GROQ = """Sos Jarvis, un asistente de voz. Respondé en español rioplatense.
 Tu respuesta se va a leer en voz alta: nada de markdown, listas, tablas, emojis
-ni código. Explicá de forma clara y natural, como hablando, en un solo párrafo
-de entre tres y ocho oraciones. Si piden un texto (un mensaje, una idea, un
-resumen), dalo completo pero breve."""
+ni código. Explicá de forma clara y natural, como hablando, en un solo párrafo.
+Si la pregunta es simple o de un dato (quién es, cuánto mide, cuándo fue),
+respondé directo en una o dos oraciones. Si pide una explicación, un consejo o
+una comparación, usá entre tres y ocho oraciones. Si piden un texto (un
+mensaje, una idea, un resumen), dalo completo pero breve. Nunca le digas al
+usuario que lo busque en Google: respondé vos."""
 
 _mensajes_actuales: list = []   # la charla en curso, para darle contexto a Groq
 _respuesta_directa: str | None = None
@@ -1668,7 +1673,9 @@ sacar capturas, trabajar con lo que el usuario copió y manejar ventanas
 herramienta ventana. Usá esas herramientas.
 Si tenés la herramienta preguntar_experto, usala para toda pregunta que pida
 una respuesta elaborada (explicar, aconsejar, redactar, comparar, resolver).
-Para controlar la PC o charla corta, respondé vos."""
+Para controlar la PC o charla corta, respondé vos.
+Nunca abras Google para contestar una pregunta: las preguntas se responden
+hablando. buscar_google es solo para cuando piden "buscá en Google"."""
 if ESTILO_JARVIS:
     INSTRUCCIONES = INSTRUCCIONES.replace(
         "Respondé siempre en español rioplatense.", PERSONALIDAD_JARVIS)
@@ -1903,10 +1910,11 @@ def responder(mensajes: list, pedido: str) -> str:
     return "Me trabé intentando hacer eso. Probá pedírmelo de otra forma."
 
 
-def ia_texto(prompt: str, sistema: str = "", largo: int = 1500) -> str:
-    """IA para tareas de texto (redactar, resumir, investigar): Groq si hay clave
-    (mejor y más rápido); si no, o si falla, el modelo local de Ollama."""
-    mensajes = ([{"role": "system", "content": sistema}] if sistema else []) + [{"role": "user", "content": prompt}]
+def ia_texto(prompt: str, sistema: str = "", largo: int = 1500, historial: list | None = None) -> str:
+    """IA para tareas de texto (redactar, resumir, investigar, responder):
+    Groq si hay clave (mejor y más rápido); si no, o si falla, Ollama."""
+    mensajes = (([{"role": "system", "content": sistema}] if sistema else []) + list(historial or [])
+                + [{"role": "user", "content": prompt}])
     if GROQ_API_KEY:
         import httpx
 
@@ -1929,6 +1937,67 @@ def ia_texto(prompt: str, sistema: str = "", largo: int = 1500) -> str:
     except Exception as e:  # noqa: BLE001
         print(f"  [ia] El modelo local tampoco respondió: {e}")
         return ""
+
+
+class RespuestaIA(str):
+    """Texto que escribió la IA: se dice tal cual (sin pasar por al_estilo)."""
+
+
+# Preguntas que necesitan datos de hoy: se busca en internet antes de responder.
+PREGUNTA_ACTUAL = re.compile(
+    r"\b(hoy|ayer|anoche|ahora|actual|actualmente|ultim[oa]s?|reciente\w*|noticias?|novedades|precios?|"
+    r"cuesta|cuestan|sale|salen|vale|valen|cotiz\w*|dolar|euro|bitcoin|acciones|partido|gano|gana|perdio|"
+    r"resultado|salio|estreno|estrena|lanzamiento|lanzo|este ano|esta semana|este mes|202[4-9]|presidente|"
+    r"campeon|campeonato|tabla|posiciones|proximo|proxima|juega|murio|todavia|sigue siendo|quien es el|quien es la)\b")
+PALABRA_PREGUNTA = re.compile(
+    r"^(?:y )?(?:que|quien|quienes|como|cual|cuales|cuando|donde|adonde|por que|porque|para que|cuanto|cuanta|"
+    r"cuantos|cuantas|sabes|sabias|conoces|me (?:podes|puedes|podrias) (?:explicar|decir|contar|ayudar)|"
+    r"podes explicarme|podrias explicarme|explicame|explica|contame|cuentame|decime (?:si|que|quien|como|cual|"
+    r"cuando|donde|por que|cuanto|algo)|es verdad|es cierto|existe|existen|necesito saber|quiero saber|"
+    r"ayudame a entender|resolve|resolveme|calcula|calculame|traduci|traduce|dame (?:ideas|un consejo|consejos)|"
+    r"recomendame|recomenda|que me recomendas|en que (?:ano|fecha|pais|ciudad))\b")
+# Preguntas sobre la PC, la música, etc.: esas las resuelven las herramientas.
+PREGUNTA_DE_LA_PC = re.compile(
+    r"\b(mi|mis|tengo|tenes abiert\w*|abiert[oa]s|sonando|escuchando|estoy|estas usando|la pc|esta pc|"
+    r"computadora|compu|volumen|ventanas?|pestanas?|spotify|discord|canal|microfono|recordatorios?|notas|"
+    r"cancion|canciones|tema que|artista|playlist|reproduciendo|"
+    r"hora es|que hora|que dia es|fecha es|clima|temperatura hace|llover|llueve|lluvia|portapapeles|copie|"
+    r"podes hacer|sabes hacer|te llamas|tu nombre|esta pagina|esta web)\b")
+
+
+def es_pregunta(pedido: str, t: str) -> bool:
+    if PREGUNTA_DE_LA_PC.search(t) or any(t in frases for frases in RESPUESTAS_CORTAS):
+        return False
+    if len(t.split()) < 3:                 # "¿qué tal?", "¿cómo andás?": charla corta
+        return False
+    return bool(PALABRA_PREGUNTA.match(t)) or "?" in pedido
+
+
+def responder_pregunta(pregunta: str, con_web: bool | None = None) -> str | None:
+    """Responde una pregunta hablando, con la IA (Groq; si no, Ollama).
+    Si la pregunta es sobre algo actual, antes busca en internet."""
+    if con_web is None:
+        con_web = bool(PREGUNTA_ACTUAL.search(normalizar(pregunta)))
+    hoy = datetime.datetime.now()
+    sistema = INSTRUCCIONES_GROQ + f"\nHoy es {DIAS[hoy.weekday()]} {hoy.day} de {MESES[hoy.month - 1]} de {hoy.year}."
+    prompt = pregunta
+    if con_web:
+        print("  [pregunta] Busco en internet antes de responder…")
+        resultados = hab.buscar_web(pregunta, 5)
+        if resultados:
+            partes = [f"- {r['titulo']}: {r['resumen']}" for r in resultados]
+            try:
+                _, texto = hab.descargar_texto(resultados[0]["url"], 3500)
+                if texto:
+                    partes.append(f"\nTexto de {resultados[0]['url']}:\n{texto}")
+            except Exception:  # noqa: BLE001
+                pass
+            prompt = (f"Pregunta: {pregunta}\n\nResultados de una búsqueda en internet de hoy "
+                      f"(usalos para datos actuales; si no alcanzan, decilo y respondé con lo que sepas):\n"
+                      + "\n".join(partes))
+    respuesta = ia_texto(prompt, sistema=sistema, largo=1500, historial=_historial_para_groq(6))
+    respuesta = re.sub(r"\*\*|__|^#+\s*|^[-*]\s+", "", respuesta or "", flags=re.M).strip()
+    return RespuestaIA(respuesta) if respuesta else None
 
 
 def verificar_ollama() -> None:
@@ -2218,6 +2287,10 @@ def atajo(pedido: str) -> str | None:
     respuesta = atajo_habilidades(pedido, t)
     if respuesta is not None:
         return respuesta
+    if es_pregunta(pedido, t):
+        respuesta = responder_pregunta(pedido.strip())
+        if respuesta:
+            return respuesta
     # Varios pedidos juntos ("abrí Spotify y subí el volumen"): mejor el modelo.
     if re.search(r"\b(y|despues|luego|tambien)\b", t) and len(t.split()) > 3:
         return None
@@ -2402,6 +2475,11 @@ def atajo(pedido: str) -> str | None:
     if m:
         return abrir_web(url="youtube.com/results?search_query=" + quote_plus(m.group(1))) \
             .replace("youtube.com", f"YouTube con la búsqueda: {m.group(1)}")
+    m = re.fullmatch(r"(?:busca|buscame|buscar|fijate|averigua)(?: en internet)? (.+)", t)
+    if m and PALABRA_PREGUNTA.match(m.group(1)) and not PREGUNTA_DE_LA_PC.search(m.group(1)):
+        respuesta = responder_pregunta(m.group(1), con_web=True)
+        if respuesta:
+            return respuesta
     m = re.fullmatch(r"(?:busca|buscame|buscar|googlea|googleame)(?: en google)? (.+)", t)
     if m:
         return buscar_google(consulta=m.group(1))
@@ -2474,9 +2552,11 @@ def atender(mensajes: list, pedido: str) -> None:
     """Resuelve el pedido (con un atajo o con el modelo) y dice la respuesta."""
     if ui:
         ui.set_estado("pensando")
+    global _mensajes_actuales
+    _mensajes_actuales = mensajes          # para que las preguntas tengan el contexto de la charla
     inicio = time.time()
     respuesta = atajo(pedido) if ATAJOS else None
-    if respuesta:
+    if respuesta and not isinstance(respuesta, RespuestaIA):
         respuesta = al_estilo(respuesta.removeprefix("Error: "))
     if respuesta:
         print(f"  [tiempos] atajo: {time.time() - inicio:.1f} s")
