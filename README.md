@@ -23,7 +23,7 @@ Lo despertás con la voz, controla tu PC, pone música, te une a Discord y respo
 
 | | |
 |---|---|
-| 🎙️ **Se activa con la voz** | Decís *"Jarvis, wake up"* y te escucha. Si le hablás mientras responde, se calla y te escucha. |
+| 🎙️ **Se activa con la voz** | Decís *"Jarvis, wake up"* y te escucha. Si le hablás mientras responde, se calla y te escucha. Con parlantes, cancela su propio eco para no escucharse a sí mismo. |
 | 🖥️ **Controla tu PC** | Abre y cierra programas, páginas y carpetas, sube o baja el volumen y ejecuta comandos (siempre te pide confirmación). |
 | 🎵 **Spotify** | *"Poné Bohemian Rhapsody de Queen"*, tus playlists, pausar, siguiente, *"¿qué canción es esta?"* (necesita Premium). |
 | 🎮 **Discord** | Silencia el micrófono y te une a tus canales de voz. |
@@ -227,6 +227,21 @@ Ejecutá `py probar_microfono.py`. Te muestra tus micrófonos, graba 5 segundos,
 </details>
 
 <details>
+<summary><b>Se escucha a sí mismo por los parlantes</b></summary>
+
+<br>
+
+Jarvis trae **cancelación de eco**: resta su propia voz de lo que oye el micrófono, como las apps de videollamadas. La primera vez tarda una o dos respuestas en "aprender" tu cuarto, y después lo recuerda (en el archivo `.eco_aprendido.npz`).
+
+Si aun así se corta solo:
+- Subí un poco el **Umbral de activación** (Ajustes ▸ Micrófono).
+- Bajá el volumen de los parlantes o alejá el micrófono de ellos.
+- Si movés los parlantes o el micrófono, borrá `.eco_aprendido.npz` para que aprenda de nuevo.
+- Con auriculares no hay eco: activá **Uso auriculares** (Ajustes ▸ General).
+
+</details>
+
+<details>
 <summary><b>Responde lento</b></summary>
 
 <br>
@@ -288,6 +303,7 @@ Tu Windows no aceptó la transparencia y Jarvis entró en el modo de respaldo. A
 | `conectar_spotify.py` | Conecta tu cuenta de Spotify (una vez) |
 | `conectar_discord.py` | Conecta tu Discord (una vez) |
 | `discord_rpc.py` | Conexión directa con Discord |
+| `eco.py` | Cancelación de eco (para usar con parlantes) |
 | `probar_microfono.py` | Prueba tu micrófono |
 | `probar_voz.py` | Escuchá y compará voces |
 | `.env.example` | Configuración de ejemplo |

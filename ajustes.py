@@ -311,6 +311,7 @@ class Ajustes:
             "JARVIS_INTERRUMPIR": tk.StringVar(value={"si": "voz", "sí": "voz", "": "voz"}.get(
                 valor(self.texto, "JARVIS_INTERRUMPIR", "voz").lower(), valor(self.texto, "JARVIS_INTERRUMPIR", "voz").lower())),
             "JARVIS_AURICULARES": b("JARVIS_AURICULARES", "no"),
+            "JARVIS_CANCELAR_ECO": b("JARVIS_CANCELAR_ECO", "si"),
             "JARVIS_COLOR_ORBE": v("JARVIS_COLOR_ORBE", "#50dcff"),
             "JARVIS_TAM_ORBE": n("JARVIS_TAM_ORBE", "1"),
             "JARVIS_POSICION_ORBE": v("JARVIS_POSICION_ORBE", "abajo_derecha"),
@@ -697,6 +698,8 @@ class Ajustes:
                     self.vars["JARVIS_EFECTO"], self.acento).pack(anchor="w")
         Interruptor(self.fila("Eco de sala", "Encima del efecto"), self.vars["JARVIS_EFECTO_ECO"],
                     self.acento).pack(anchor="w")
+        Interruptor(self.fila("Cancelar su propio eco", "Con parlantes: el micrófono deja de oír a Jarvis"),
+                    self.vars["JARVIS_CANCELAR_ECO"], self.acento).pack(anchor="w")
         self.boton(self.contenido, "▶  Guardar y probar esta voz", self._probar_voz, True).pack(anchor="w", pady=10)
 
     def _probar_voz(self):

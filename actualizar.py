@@ -30,7 +30,8 @@ ENV = CARPETA / ".env"
 REPO_POR_DEFECTO = "ignacioabbate12/Jarvis"
 
 # Lo que es tuyo y nunca se reemplaza ni se borra
-PROTEGIDOS = {".env", ".spotify_token", ".discord_token", ".discord_historial.json", "jarvis.log"}
+PROTEGIDOS = {".env", ".spotify_token", ".discord_token", ".discord_historial.json", "jarvis.log",
+              ".eco_aprendido.npz"}
 CARPETAS_PROTEGIDAS = {"grabaciones", "pruebas_voz", "respaldos", "__pycache__", ".git"}
 
 

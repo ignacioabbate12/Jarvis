@@ -1,0 +1,10 @@
+.env
+.spotify_token
+grabaciones/
+pruebas_voz/
+jarvis.log
+__pycache__/
+.discord_token
+.discord_historial.json
+respaldos/
+.eco_aprendido.npz

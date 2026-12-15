@@ -114,6 +114,8 @@ MODO_INTERRUPCION = {"si": "voz", "sí": "voz", "1": "voz", "true": "voz", "0": 
 INTERRUMPIR = MODO_INTERRUPCION in ("voz", "no_no_no")
 # Con auriculares el micrófono no oye a Jarvis: la interrupción es instantánea.
 AURICULARES = os.getenv("JARVIS_AURICULARES", "no").strip().lower() in ("si", "sí", "1", "true")
+# Cancelación de eco: resta la voz de Jarvis de lo que oye el micrófono (para parlantes)
+CANCELAR_ECO = os.getenv("JARVIS_CANCELAR_ECO", "si").strip().lower() not in ("no", "0", "false")
 VELOCIDAD_VOZ = int(os.getenv("JARVIS_VELOCIDAD_VOZ", "1"))  # de -10 a 10
 _voz_sapi = None
 
@@ -260,6 +262,8 @@ def _hablar_neural(texto: str, interrumpido: threading.Event) -> None:
         global _sonando
         sd.play(dato, SR_VOZ)
         _sonando = (dato, time.time())
+        if oido is not None and oido.eco is not None:  # avisar qué suena, para restarlo
+            oido.eco.registrar(dato, SR_VOZ, oido.indice_ahora())
         try:
             while sd.get_stream().active:
                 if interrumpido.is_set():
@@ -361,6 +365,8 @@ def hablar(texto: str) -> bool:
         fin.set()
         if vigilante:
             vigilante.join(timeout=3)
+        if oido is not None and oido.eco is not None:
+            oido.eco.guardar()
         if oido:
             if oido.pendiente is None:  # si te interrumpió hablando, no se tira lo que dijiste
                 time.sleep(0.25)
@@ -407,6 +413,13 @@ class Oido:
         self.pendiente_silencio = 0
         self.nivel = 0.0    # para animar la orbe
         self._stream = None
+        self.contador = 0                 # muestras recibidas desde que arrancó
+        self.t_contador = time.monotonic()
+        self.eco = None
+        if CANCELAR_ECO and not AURICULARES:
+            from eco import CanceladorEco
+
+            self.eco = CanceladorEco(self.CUADRO)
 
     def iniciar(self) -> None:
         import sounddevice as sd
@@ -419,8 +432,29 @@ class Oido:
         self._stream.start()
 
     def _recibir(self, indata, frames, tiempo, status) -> None:
+        indice = self.contador
+        self.contador += frames
+        self.t_contador = time.monotonic()
         if not self.pausado:
-            self.cola.put(indata[:, 0].copy())
+            self.cola.put((indice, indata[:, 0].copy()))
+
+    def indice_ahora(self) -> int:
+        """Por qué muestra va el micrófono en este momento (para alinear el eco)."""
+        return int(self.contador + (time.monotonic() - self.t_contador) * FS)
+
+    def _sacar(self, espera: float):
+        """Saca el próximo cuadro del micrófono, ya sin el eco de Jarvis."""
+        item = self.cola.get(timeout=espera)
+        if not isinstance(item, tuple):  # (compatibilidad)
+            return item
+        indice, cuadro = item
+        if self.eco is not None:
+            try:
+                cuadro = self.eco.limpiar(indice, cuadro)
+            except Exception as e:  # noqa: BLE001  (si algo falla, sin cancelación)
+                print(f"  [eco] Desactivado por un error: {e}")
+                self.eco = None
+        return cuadro
 
     def vaciar(self) -> None:
         try:
@@ -443,7 +477,7 @@ class Oido:
         cuadros = []
         while keyboard.is_pressed(TECLA):
             try:
-                cuadros.append(self.cola.get(timeout=0.1))
+                cuadros.append(self._sacar(0.1))
             except queue.Empty:
                 pass
         if len(cuadros) * self.CUADRO < FS * 0.4:
@@ -465,11 +499,13 @@ class Oido:
         recientes: list = []  # (momento, cantidad de "no")
         while not fin.is_set():
             try:
-                cuadro = self.cola.get(timeout=0.05)
+                cuadro = self._sacar(0.05)
             except queue.Empty:
                 continue
             volumen = float(np.sqrt(np.mean(cuadro.astype(np.float32) ** 2)))
             umbral = max(self.ruido * UMBRAL, 250)
+            if self.eco is not None:  # tiene que sonar claramente más fuerte que el eco que queda
+                umbral = max(umbral, self.eco.residuo() * 2.2)
             if volumen > umbral:
                 cuadros.append(cuadro)
                 fuertes, silencio = fuertes + 1, 0
@@ -483,8 +519,10 @@ class Oido:
                 interrumpido.set()
                 return
 
-            # Pedazo terminado: medio segundo de silencio o 2,4 s de audio.
-            if cuadros and (silencio >= 16 or len(cuadros) >= 80):
+            # Pedazo terminado: medio segundo de silencio o 2,4 s de audio
+            # (1,2 s si se cancela el eco: casi todo lo que queda es tu voz, se puede ir más rápido).
+            largo_max = 40 if self.eco is not None else 80
+            if cuadros and (silencio >= 16 or len(cuadros) >= largo_max):
                 if fuertes >= 5:
                     segmentos, _ = cargar_whisper().transcribe(
                         self._a_whisper(cuadros), language="es", beam_size=1,
@@ -535,7 +573,7 @@ class Oido:
                     return ("tecla", audio)
                 continue
             try:
-                cuadro = self.cola.get(timeout=0.05)
+                cuadro = self._sacar(0.05)
             except queue.Empty:
                 self.nivel *= 0.8
                 if hablando:  # si el micrófono deja de mandar audio, cuenta como silencio
