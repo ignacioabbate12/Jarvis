@@ -69,6 +69,7 @@ SECCIONES = [
     ("INTELIGENCIA", "Modelos de IA y claves de acceso"),
     ("SPOTIFY", "Control de música (Premium)"),
     ("DISCORD", "Micrófono y canales de voz"),
+    ("SISTEMA", "Versión y actualizaciones"),
 ]
 
 
@@ -307,7 +308,9 @@ class Ajustes:
             "JARVIS_TECLA": v("JARVIS_TECLA", "f9"),
             "JARVIS_ESPERA": n("JARVIS_ESPERA", "20"),
             "JARVIS_ATAJOS": b("JARVIS_ATAJOS"),
-            "JARVIS_INTERRUMPIR": b("JARVIS_INTERRUMPIR"),
+            "JARVIS_INTERRUMPIR": tk.StringVar(value={"si": "voz", "sí": "voz", "": "voz"}.get(
+                valor(self.texto, "JARVIS_INTERRUMPIR", "voz").lower(), valor(self.texto, "JARVIS_INTERRUMPIR", "voz").lower())),
+            "JARVIS_AURICULARES": b("JARVIS_AURICULARES", "no"),
             "JARVIS_COLOR_ORBE": v("JARVIS_COLOR_ORBE", "#50dcff"),
             "JARVIS_TAM_ORBE": n("JARVIS_TAM_ORBE", "1"),
             "JARVIS_POSICION_ORBE": v("JARVIS_POSICION_ORBE", "abajo_derecha"),
@@ -336,6 +339,10 @@ class Ajustes:
             "DISCORD_TECLA_AURICULARES": v("DISCORD_TECLA_AURICULARES", "ctrl+shift+d"),
             "DISCORD_CANAL": v("DISCORD_CANAL", ""),
             "DISCORD_ESPERA": n("DISCORD_ESPERA", "1.8"),
+            "DISCORD_CLIENT_ID": v("DISCORD_CLIENT_ID", ""),
+            "DISCORD_CLIENT_SECRET": v("DISCORD_CLIENT_SECRET", ""),
+            "DISCORD_SERVIDOR": v("DISCORD_SERVIDOR", ""),
+            "JARVIS_REPO": v("JARVIS_REPO", "ignacioabbate12/Jarvis"),
         }
         self.cambios = 0
         for clave, var in self.vars.items():
@@ -548,6 +555,7 @@ class Ajustes:
         {
             "GENERAL": self._general, "ORBE": self._orbe, "VOZ": self._voz, "MICRÓFONO": self._microfono,
             "INTELIGENCIA": self._inteligencia, "SPOTIFY": self._spotify, "DISCORD": self._discord,
+            "SISTEMA": self._sistema,
         }[nombre]()
 
     def fila(self, etiqueta: str, ayuda: str = ""):
@@ -579,15 +587,18 @@ class Ajustes:
               self.vars["JARVIS_TRATAMIENTO"], self.acento, 24).pack(anchor="w", ipady=4)
         Selector(self.fila("Personalidad"), self.vars["JARVIS_PERSONALIDAD"],
                  [("Formal, estilo película", "jarvis"), ("Informal, de vos", "normal")], self.acento).pack(anchor="w")
-        Selector(self.fila("Tecla para hablar", "Mantenela apretada para hablarle sin despertarlo"),
+        Selector(self.fila("Tecla para hablar", "Mantenela apretada para hablarle"),
                  self.vars["JARVIS_TECLA"], [(f"F{i}", f"f{i}") for i in range(1, 13)], self.acento, 120
                  ).pack(anchor="w")
-        Deslizador(self.fila("Tiempo despierto", "Segundos que te sigue escuchando después de hablarle"),
+        Deslizador(self.fila("Tiempo despierto", "Segundos que te escucha tras hablarle"),
                    self.vars["JARVIS_ESPERA"], 5, 120, 5, self.acento, "{:g} s").pack(anchor="w")
-        Interruptor(self.fila("Atajos instantáneos", "Abrir apps, volumen, música… sin esperar a la IA"),
+        Interruptor(self.fila("Atajos instantáneos", "Acciones comunes sin esperar a la IA"),
                     self.vars["JARVIS_ATAJOS"], self.acento).pack(anchor="w")
-        Interruptor(self.fila("Cortarlo con \"no, no, no\"", "Desactivalo si usás parlantes y se corta solo"),
-                    self.vars["JARVIS_INTERRUMPIR"], self.acento).pack(anchor="w")
+        Selector(self.fila("Interrumpirlo", "Cómo cortarlo mientras habla"), self.vars["JARVIS_INTERRUMPIR"],
+                 [("Hablándole encima", "voz"), ("Solo con \"no, no, no\"", "no_no_no"), ("Nunca", "no")],
+                 self.acento).pack(anchor="w")
+        Interruptor(self.fila("Uso auriculares", "Se corta al instante al hablarle"),
+                    self.vars["JARVIS_AURICULARES"], self.acento).pack(anchor="w")
 
     def _orbe(self):
         cont = tk.Frame(self.contenido, bg=PANEL)
@@ -814,18 +825,60 @@ class Ajustes:
         abrir_en_consola("conectar_spotify.py")
 
     def _discord(self):
-        self.nota("Para silenciar el micrófono: en Discord > Ajustes de usuario > Atajos de teclado, agregá "
-                  "«Activar/desactivar silencio» con la misma combinación que pongas acá. Unirse a canales de "
-                  "voz no necesita configuración: decí «unime al canal General». Funciona con el buscador de Discord "
-                  "(Ctrl+K): probalo a mano escribiendo el nombre del canal y apretando Enter.")
-        campo(self.fila("Atajo de silenciar", "Ejemplo: ctrl+shift+m"),
-              self.vars["DISCORD_TECLA_MICROFONO"], self.acento, 20).pack(anchor="w", ipady=4)
-        campo(self.fila("Atajo de ensordecer", "Ejemplo: ctrl+shift+d"),
-              self.vars["DISCORD_TECLA_AURICULARES"], self.acento, 20).pack(anchor="w", ipady=4)
-        campo(self.fila("Canal por defecto", "Para cuando decís solo «unite a Discord»"),
-              self.vars["DISCORD_CANAL"], self.acento, 20).pack(anchor="w", ipady=4)
-        Deslizador(self.fila("Espera del buscador", "Subilo si no llega a encontrar el canal antes de entrar"),
-                   self.vars["DISCORD_ESPERA"], 0.8, 4, 0.2, self.acento, "{:.1f} s").pack(anchor="w")
+        self.nota("1. En el portal: «New Application» (nombre: Jarvis).   2. OAuth2: copiá el Client ID y, con "
+                  "«Reset Secret», el Client Secret.   3. OAuth2 > Redirects: agregá http://localhost y guardá.   "
+                  "4. Pegá los datos, tocá «Conectar mi Discord» y en Discord tocá «Autorizar».")
+        f = self.fila("Client ID")
+        caja = tk.Frame(f, bg=PANEL)
+        caja.pack(anchor="w")
+        campo(caja, self.vars["DISCORD_CLIENT_ID"], self.acento, 24).pack(side="left", ipady=4)
+        self.boton(caja, "Portal ↗", lambda: webbrowser.open("https://discord.com/developers/applications")
+                   ).pack(side="left", padx=6)
+        self._clave(self.fila("Client Secret"), self.vars["DISCORD_CLIENT_SECRET"])
+        conectado = (CARPETA / ".discord_token").exists()
+        f = self.fila("Estado")
+        caja = tk.Frame(f, bg=PANEL)
+        caja.pack(anchor="w")
+        tk.Label(caja, text="● CONECTADO" if conectado else "○ SIN CONECTAR", font=F_DATO, bg=PANEL,
+                 fg=VERDE if conectado else TENUE).pack(side="left", padx=(0, 10))
+        self.boton(caja, "Conectar mi Discord", self._conectar_discord, True).pack(side="left")
+        campo(self.fila("Servidor preferido", "Si hay canales repetidos entre servidores"),
+              self.vars["DISCORD_SERVIDOR"], self.acento, 24).pack(anchor="w", ipady=4)
+        f = self.fila("Atajos de respaldo", "Silenciar / ensordecer, si no hay conexión directa")
+        caja = tk.Frame(f, bg=PANEL)
+        caja.pack(anchor="w")
+        campo(caja, self.vars["DISCORD_TECLA_MICROFONO"], self.acento, 13).pack(side="left", ipady=4)
+        campo(caja, self.vars["DISCORD_TECLA_AURICULARES"], self.acento, 13).pack(side="left", ipady=4, padx=6)
+
+    def _conectar_discord(self):
+        if not (self.vars["DISCORD_CLIENT_ID"].get().strip() and self.vars["DISCORD_CLIENT_SECRET"].get().strip()):
+            self.lienzo.itemconfigure(self.i_estado, text="✗ PEGÁ PRIMERO EL CLIENT ID Y EL CLIENT SECRET", fill=ROJO)
+            return
+        self.guardar()
+        abrir_en_consola("conectar_discord.py")
+
+    def _sistema(self):
+        version = (CARPETA / "version.txt").read_text(encoding="utf-8").strip() \
+            if (CARPETA / "version.txt").exists() else "desconocida"
+        f = self.fila("Versión instalada")
+        tk.Label(f, text=version, font=F_DATO, bg=PANEL, fg=self.acento()).pack(anchor="w")
+        campo(self.fila("Repositorio de GitHub", "De donde se bajan las actualizaciones (usuario/repo o el link)"),
+              self.vars["JARVIS_REPO"], self.acento, 34).pack(anchor="w", ipady=4)
+        self.nota("Actualizar baja la última versión, reemplaza solo los archivos del programa y guarda una copia "
+                  "de los anteriores en la carpeta «respaldos». Tus claves, tus sesiones de Spotify y Discord y "
+                  "tus ajustes no se tocan. Si hay opciones nuevas, se agregan solas.")
+        caja = tk.Frame(self.contenido, bg=PANEL)
+        caja.pack(anchor="w", pady=6)
+        self.boton(caja, "⟳  Guardar y buscar actualizaciones", self._actualizar, True).pack(side="left")
+        self.boton(caja, "Abrir carpeta de Jarvis", lambda: os.startfile(str(CARPETA)) if os.name == "nt"
+                   else None).pack(side="left", padx=8)
+
+    def _actualizar(self):
+        if not self.vars["JARVIS_REPO"].get().strip():
+            self.lienzo.itemconfigure(self.i_estado, text="✗ PEGÁ PRIMERO EL LINK DEL REPOSITORIO", fill=ROJO)
+            return
+        self.guardar()
+        abrir_en_consola("actualizar.py")
 
     # --- guardar ---
     def _formato(self, clave: str, var) -> str:

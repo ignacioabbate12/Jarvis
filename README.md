@@ -13,7 +13,7 @@ Lo despertás con la voz, controla tu PC, pone música, te une a Discord y respo
 ![Groq](https://img.shields.io/badge/IA%20en%20la%20nube-Groq-F55036)
 ![Idioma](https://img.shields.io/badge/idioma-espa%C3%B1ol-2ea44f)
 
-[Instalación](#-instalación) · [Qué puede hacer](#-qué-puede-hacer) · [Cómo se usa](#%EF%B8%8F-cómo-se-usa) · [Configuración](#%EF%B8%8F-configuración) · [Problemas comunes](#-problemas-comunes)
+[Instalación](#-instalación) · [Actualizar](#-actualizar) · [Qué puede hacer](#-qué-puede-hacer) · [Cómo se usa](#%EF%B8%8F-cómo-se-usa) · [Configuración](#%EF%B8%8F-configuración) · [Problemas comunes](#-problemas-comunes)
 
 </div>
 
@@ -23,7 +23,7 @@ Lo despertás con la voz, controla tu PC, pone música, te une a Discord y respo
 
 | | |
 |---|---|
-| 🎙️ **Se activa con la voz** | Decís *"Jarvis, wake up"* y te escucha. Si le decís *"no, no, no"* mientras habla, se calla. |
+| 🎙️ **Se activa con la voz** | Decís *"Jarvis, wake up"* y te escucha. Si le hablás mientras responde, se calla y te escucha. |
 | 🖥️ **Controla tu PC** | Abre y cierra programas, páginas y carpetas, sube o baja el volumen y ejecuta comandos (siempre te pide confirmación). |
 | 🎵 **Spotify** | *"Poné Bohemian Rhapsody de Queen"*, tus playlists, pausar, siguiente, *"¿qué canción es esta?"* (necesita Premium). |
 | 🎮 **Discord** | Silencia el micrófono y te une a tus canales de voz. |
@@ -39,16 +39,16 @@ Lo despertás con la voz, controla tu PC, pone música, te une a Discord y respo
 
 ### 1. Descargá el proyecto
 
-Arriba en esta página: **Code ▸ Download ZIP**. Descomprimilo donde quieras, por ejemplo en `C:\Jarvis`.
+Arriba en esta página: **Code ▸ Download ZIP** (o directo desde [este link](https://github.com/ignacioabbate12/Jarvis/archive/refs/heads/main.zip)). Descomprimilo donde quieras, por ejemplo en `C:\Jarvis`.
 
 ### 2. Ejecutá el instalador
 
 Hacé doble clic en **`instalar.bat`**. Se encarga de todo:
 
-- ✅ Instala **Python**, si no lo tenés. En ese caso te pide que cierres la ventana y vuelvas a abrir `instalar.bat` una vez.
+- ✅ Instala **Python 3.12 de 64 bits**, si no lo tenés. En ese caso te pide que cierres la ventana y vuelvas a abrir `instalar.bat` una vez. Si ya tenés otro Python, no se toca: Jarvis usa el 3.12 por su cuenta.
 - ✅ Instala **Ollama** (la IA local) y todas las librerías.
-- ✅ Te hace unas preguntas: tu clave de Groq, Spotify y cómo querés que te llame.
-- ✅ Descarga el modelo de IA y crea el acceso directo **Jarvis** en el escritorio.
+- ✅ Descarga el modelo de IA y crea los accesos directos **Jarvis** y **Ajustes de Jarvis** en el escritorio.
+- ✅ Al final abre los **Ajustes**, donde pegás tus claves y elegís el color de la orbe.
 
 ### 3. Sacá tu clave gratis de Groq (recomendado)
 
@@ -56,13 +56,26 @@ Con esta clave, Jarvis **entiende mucho mejor tu voz** y responde mejor las preg
 
 1. Entrá a **[console.groq.com/keys](https://console.groq.com/keys)** y creá una cuenta (gratis, sin tarjeta).
 2. Tocá **Create API Key** y copiá la clave (empieza con `gsk_`).
-3. Pegala cuando el instalador te la pida.
+3. En **Ajustes ▸ Inteligencia**, pegala en *Clave de Groq* y tocá **Probar**.
 
 ### 4. ¡Listo!
 
 La primera vez abrilo con **`iniciar_jarvis.bat`**, así ves si aparece algún error. Después usá el acceso directo del escritorio.
 
 Cuando aparezca la orbe, decí **"Jarvis, wake up"** 🎉
+
+---
+
+## ⟳ Actualizar
+
+Doble clic en **`actualizar.bat`** (o **Ajustes ▸ Sistema ▸ Buscar actualizaciones**).
+
+- Baja la última versión de este repositorio y reemplaza **solo los archivos del programa**.
+- **Tus claves, tus sesiones de Spotify y Discord y tus ajustes no se tocan.** Si la versión nueva trae opciones nuevas, se agregan solas a tu `.env`.
+- Guarda una copia de los archivos anteriores en la carpeta `respaldos`, por si algo sale mal.
+- Si Jarvis estaba abierto, lo cierra, actualiza y lo vuelve a abrir.
+
+Ya viene configurado para actualizarse desde **[github.com/ignacioabbate12/Jarvis](https://github.com/ignacioabbate12/Jarvis)**.
 
 ---
 
@@ -78,7 +91,7 @@ Cuando aparezca la orbe, decí **"Jarvis, wake up"** 🎉
 | Música | *"Poné Starman de David Bowie"*, *"pausá"*, *"siguiente"* |
 | Discord | *"Silenciá el micrófono"*, *"unime al canal General"* |
 | Preguntar | *"Explicame cómo funciona un agujero negro"* |
-| Cortarlo | *"No, no, no"* (mientras habla) |
+| Cortarlo | Hablale encima mientras responde (o decí *"no, no, no"*) |
 | Dormirlo | *"Dormite"* (o se duerme solo después de 20 segundos sin hablarle) |
 
 **Otras formas de pedirle cosas:** mantené **F9** apretada y hablá, o hacé **clic derecho en la orbe ▸ Escribir un comando**.
@@ -89,7 +102,26 @@ Cuando aparezca la orbe, decí **"Jarvis, wake up"** 🎉
 
 ## ⚙️ Configuración
 
-Todo se ajusta en el archivo **`.env`**, que se abre con el Bloc de notas. Lo más usado:
+Abrí **Ajustes de Jarvis** desde el escritorio (o hacé clic derecho en la orbe ▸ **Ajustes…**). Desde ahí cambiás todo sin tocar archivos:
+
+| Sección | Qué podés cambiar |
+|---|---|
+| **General** | Cómo te llama, personalidad, tecla para hablar, tiempo despierto |
+| **Orbe** | Color (con vista previa en vivo), tamaño, posición, textos |
+| **Voz** | Voz, tono, ritmo, efecto de IA (con botón para probar) |
+| **Micrófono** | Qué micrófono usar, sensibilidad, reconocimiento de voz |
+| **Inteligencia** | Clave de Groq (con botón para probarla), modelos, modo juego |
+| **Spotify** | Client ID y botón para conectar tu cuenta |
+| **Discord** | Atajos para silenciar y canal por defecto |
+
+Cuando termines, tocá **Guardar y reiniciar Jarvis**.
+
+<details>
+<summary><b>Para usuarios avanzados: el archivo <code>.env</code></b></summary>
+
+<br>
+
+Los Ajustes guardan todo en el archivo **`.env`**, que también se puede editar a mano. Lo más usado:
 
 | Opción | Para qué sirve |
 |---|---|
@@ -100,6 +132,9 @@ Todo se ajusta en el archivo **`.env`**, que se abre con el Bloc de notas. Lo m�
 | `JARVIS_MICROFONO` | Qué micrófono usar (ver `py probar_microfono.py`) |
 | `OLLAMA_MODEL` | El modelo de IA local |
 | `JARVIS_TAM_ORBE` | Tamaño de la orbe (`1` = normal) |
+| `JARVIS_COLOR_ORBE` | Color de la orbe (`#50dcff`) |
+
+</details>
 
 <details>
 <summary><b>🎵 Configurar Spotify (necesita Premium)</b></summary>
@@ -112,8 +147,8 @@ Todo se ajusta en el archivo **`.env`**, que se abre con el Bloc de notas. Lo m�
    - **Redirect URI:** `http://127.0.0.1:8888/callback` (y tocá **Add**)
    - Marcá **Web API** y guardá.
 3. Entrá a la app ▸ **Settings** y copiá el **Client ID**.
-4. Pegalo en `.env`, en `SPOTIFY_CLIENT_ID=`.
-5. Ejecutá `py conectar_spotify.py`, iniciá sesión en el navegador y aceptá.
+4. En **Ajustes ▸ Spotify**, pegalo en *Client ID*.
+5. Tocá **Guardar y conectar mi cuenta**, iniciá sesión en el navegador y aceptá.
 
 Si aparece el error *"usuario no registrado"*: en tu app ▸ **User Management**, agregá tu nombre y el mail de tu cuenta de Spotify.
 
@@ -124,13 +159,21 @@ Si aparece el error *"usuario no registrado"*: en tu app ▸ **User Management**
 
 <br>
 
-Para **silenciar el micrófono** con la voz:
+**Conexión directa (recomendada).** Jarvis controla tu Discord sin tocar la ventana: entra y sale de canales de voz, silencia o activa el micrófono y te ensordece, aunque estés jugando.
 
-1. Discord ▸ ⚙ **Ajustes de usuario** ▸ **Atajos de teclado**.
-2. **Añadir un atajo de teclado** ▸ Acción: **Activar/desactivar silencio** ▸ apretá `Ctrl + Shift + M`.
-3. (Opcional) Otro atajo con **Activar/desactivar ensordecer** y `Ctrl + Shift + D`.
+1. Entrá a **[discord.com/developers/applications](https://discord.com/developers/applications)** ▸ **New Application** (nombre: `Jarvis`).
+2. En **OAuth2**: copiá el **Client ID**, tocá **Reset Secret** y copiá el **Client Secret**.
+3. En **OAuth2 ▸ Redirects**, agregá `http://localhost` y guardá.
+4. En **Ajustes de Jarvis ▸ Discord**, pegá los dos datos y tocá **Conectar mi Discord**.
+5. En Discord aparece un cartel: tocá **Autorizar**.
 
-**Unirse a canales de voz** no necesita configuración: decí *"unime al canal General"*.
+Si un canal se llama igual en varios servidores, Jarvis elige el servidor donde ya estás o el que más usás; si no puede decidir, te pregunta *"¿en cuál?"*.
+
+Decile: *"unime al canal General"*, *"unime al canal General del servidor Los Pibes"*, *"salí del canal"*, *"silenciá el micrófono"*, *"activá el micrófono"*, *"ensordeceme"*.
+
+> Discord limita esta conexión a apps aprobadas o a sus testers. Como la app es tuya, normalmente funciona. Si al conectar dice que no tenés acceso, agregate como tester en la app.
+
+**Respaldo (sin configurar nada).** Si no configurás la conexión directa, o si falla, Jarvis entra a los canales usando el buscador de Discord (`Ctrl + K`). Para silenciar, usa un atajo de teclado: Discord ▸ ⚙ **Ajustes de usuario** ▸ **Atajos de teclado** ▸ **Activar/desactivar silencio** con `Ctrl + Shift + M`.
 
 </details>
 
@@ -193,6 +236,15 @@ Mirá en la consola las líneas `[tiempos]`. Si `modelo` tarda más de 3 o 4 seg
 </details>
 
 <details>
+<summary><b>Error "Failed to build 'av'" al instalar</b></summary>
+
+<br>
+
+Pasa con Python de 32 bits o con versiones especiales de Python: las librerías de voz no tienen paquetes listos para esas versiones. Volvé a abrir `instalar.bat` (la versión actual instala y usa Python 3.12 de 64 bits automáticamente). Para comprobar qué Python tenés, ejecutá `py -0p`.
+
+</details>
+
+<details>
 <summary><b>"python no se reconoce" o "pip no se reconoce"</b></summary>
 
 <br>
@@ -226,16 +278,21 @@ Tu Windows no aceptó la transparencia y Jarvis entró en el modo de respaldo. A
 | Archivo | Qué es |
 |---|---|
 | `instalar.bat` | Instalador (doble clic) |
+| `actualizar.bat` | Actualiza Jarvis desde GitHub sin tocar tus claves |
+| `version.txt` | Versión instalada |
+| `ajustes.py` | Ventana de ajustes |
 | `iniciar_jarvis.bat` | Abre Jarvis mostrando la consola |
 | `jarvis.py` | El programa principal |
 | `interfaz.py` | La orbe |
 | `configurar.py` | Asistente de configuración |
 | `conectar_spotify.py` | Conecta tu cuenta de Spotify (una vez) |
+| `conectar_discord.py` | Conecta tu Discord (una vez) |
+| `discord_rpc.py` | Conexión directa con Discord |
 | `probar_microfono.py` | Prueba tu micrófono |
 | `probar_voz.py` | Escuchá y compará voces |
 | `.env.example` | Configuración de ejemplo |
 
-> 🔒 **Nunca subas ni compartas tu archivo `.env` ni `.spotify_token`**: tienen tus claves y tu sesión. El `.gitignore` ya los excluye.
+> 🔒 **Nunca subas ni compartas tu archivo `.env`, `.spotify_token` ni `.discord_token`**: tienen tus claves y tu sesión. El `.gitignore` ya los excluye.
 
 ---
 

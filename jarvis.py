@@ -56,6 +56,10 @@ SPOTIFY_REDIRECT = "http://127.0.0.1:8888/callback"
 DISCORD_TECLA_MICROFONO = os.getenv("DISCORD_TECLA_MICROFONO", "ctrl+shift+m").strip()
 DISCORD_TECLA_AURICULARES = os.getenv("DISCORD_TECLA_AURICULARES", "ctrl+shift+d").strip()
 DISCORD_CANAL = os.getenv("DISCORD_CANAL", "").strip()   # canal por defecto para "unite a Discord"
+# Discord por RPC (recomendado): app propia en discord.com/developers/applications
+DISCORD_CLIENT_ID = os.getenv("DISCORD_CLIENT_ID", "").strip()
+DISCORD_CLIENT_SECRET = os.getenv("DISCORD_CLIENT_SECRET", "").strip()
+DISCORD_SERVIDOR = os.getenv("DISCORD_SERVIDOR", "").strip()  # servidor preferido si hay canales repetidos
 # Lo que se escribe antes del nombre en el buscador de Discord (vacío = nada)
 DISCORD_PREFIJO = os.getenv("DISCORD_PREFIJO", "").strip()
 # Segundos que espera los resultados del buscador antes de apretar Enter
@@ -101,7 +105,15 @@ def limpiar_para_voz(texto: str) -> str:
 # ---------------------------------------------------------------------------
 # Voz: hablar, escuchar, confirmar
 # ---------------------------------------------------------------------------
-INTERRUMPIR = os.getenv("JARVIS_INTERRUMPIR", "si").strip().lower() not in ("no", "0", "false")
+# Cortar a Jarvis mientras habla:
+#   voz       = si le hablás encima, se calla y te escucha (también "no, no, no")
+#   no_no_no  = solo con "no, no, no" o "basta"
+#   no        = nunca
+_modo = os.getenv("JARVIS_INTERRUMPIR", "voz").strip().lower()
+MODO_INTERRUPCION = {"si": "voz", "sí": "voz", "1": "voz", "true": "voz", "0": "no", "false": "no"}.get(_modo, _modo)
+INTERRUMPIR = MODO_INTERRUPCION in ("voz", "no_no_no")
+# Con auriculares el micrófono no oye a Jarvis: la interrupción es instantánea.
+AURICULARES = os.getenv("JARVIS_AURICULARES", "no").strip().lower() in ("si", "sí", "1", "true")
 VELOCIDAD_VOZ = int(os.getenv("JARVIS_VELOCIDAD_VOZ", "1"))  # de -10 a 10
 _voz_sapi = None
 
@@ -281,7 +293,20 @@ def _sapi():
 def es_interrupcion(texto: str) -> bool:
     """Tres "no" seguidos (o "basta", "pará", "callate")."""
     t = normalizar(texto)
-    return len(re.findall(r"\bno\b", t)) >= 3 or bool(re.search(r"\b(basta|para jarvis|callate)\b", t))
+    return len(re.findall(r"\bno\b", t)) >= 3 or bool(
+        re.search(r"\b(basta|para jarvis|jarvis para|callate|stop|espera jarvis|jarvis espera)\b", t))
+
+
+def es_voz_del_usuario(oido: str, dicho_por_jarvis: str) -> bool:
+    """¿Lo que se escuchó es otra persona hablando, o el eco de Jarvis?
+    Si la mayoría de las palabras no están en lo que Jarvis está diciendo,
+    es el usuario."""
+    palabras = [p for p in re.findall(r"[a-z0-9ñ]+", normalizar(oido)) if len(p) > 2]
+    if len(palabras) < 2:
+        return False
+    de_jarvis = set(re.findall(r"[a-z0-9ñ]+", normalizar(dicho_por_jarvis)))
+    nuevas = [p for p in palabras if p not in de_jarvis]
+    return len(nuevas) >= 2 and len(nuevas) / len(palabras) >= 0.5
 
 
 def hablar(texto: str) -> bool:
@@ -305,7 +330,7 @@ def hablar(texto: str) -> bool:
         if INTERRUMPIR:
             # Mientras habla, otro hilo escucha por si decís "no, no, no".
             vigilante = threading.Thread(target=oido.vigilar_interrupcion,
-                                         args=(fin, interrumpido), daemon=True)
+                                         args=(fin, interrumpido, texto), daemon=True)
             vigilante.start()
         else:
             oido.pausado = True  # que no se escuche a sí mismo
@@ -337,8 +362,9 @@ def hablar(texto: str) -> bool:
         if vigilante:
             vigilante.join(timeout=3)
         if oido:
-            time.sleep(0.25)
-            oido.vaciar()
+            if oido.pendiente is None:  # si te interrumpió hablando, no se tira lo que dijiste
+                time.sleep(0.25)
+                oido.vaciar()
             oido.pausado = False
     return _fin_hablar(interrumpido)
 
@@ -377,6 +403,8 @@ class Oido:
         self.cola: queue.Queue = queue.Queue()
         self.pausado = False
         self.ruido = 150.0  # nivel del ruido de fondo (se ajusta solo)
+        self.pendiente = None          # lo que dijiste al interrumpir a Jarvis
+        self.pendiente_silencio = 0
         self.nivel = 0.0    # para animar la orbe
         self._stream = None
 
@@ -422,10 +450,14 @@ class Oido:
             return None
         return self._a_whisper(cuadros)
 
-    def vigilar_interrupcion(self, fin: threading.Event, interrumpido: threading.Event) -> None:
-        """Corre mientras Jarvis habla: corta en pedacitos lo que escucha y,
-        si en los últimos 4 segundos oyó tres "no", avisa para que se calle.
-        Usa el Whisper local (no gasta el cupo de Groq)."""
+    def vigilar_interrupcion(self, fin: threading.Event, interrumpido: threading.Event,
+                             dicho: str = "") -> None:
+        """Corre mientras Jarvis habla. Lo corta si:
+        - decís "no, no, no" (o "basta", "callate"), o
+        - (modo voz) le hablás encima: con auriculares alcanza con oír voz; con
+          parlantes se transcribe lo que oye y se compara con lo que Jarvis está
+          diciendo, para no confundir su propio eco con vos.
+        Lo que dijiste queda guardado para usarlo como el pedido siguiente."""
         import numpy as np
 
         cuadros: list = []
@@ -444,6 +476,13 @@ class Oido:
             elif cuadros:
                 cuadros.append(cuadro)
                 silencio += 1
+
+            # Con auriculares: 0,3 s de voz alcanzan (el micrófono no oye a Jarvis).
+            if AURICULARES and MODO_INTERRUPCION == "voz" and fuertes >= 10:
+                self.pendiente, self.pendiente_silencio = cuadros, silencio
+                interrumpido.set()
+                return
+
             # Pedazo terminado: medio segundo de silencio o 2,4 s de audio.
             if cuadros and (silencio >= 16 or len(cuadros) >= 80):
                 if fuertes >= 5:
@@ -452,6 +491,11 @@ class Oido:
                         condition_on_previous_text=False)
                     texto = " ".join(s.text for s in segmentos)
                     if es_interrupcion(texto):
+                        interrumpido.set()
+                        return
+                    if MODO_INTERRUPCION == "voz" and es_voz_del_usuario(texto, dicho):
+                        print(f"  [interrupción] Me hablaste encima: «{texto.strip()}»")
+                        self.pendiente, self.pendiente_silencio = cuadros, silencio
                         interrumpido.set()
                         return
                     ahora = time.time()
@@ -474,6 +518,10 @@ class Oido:
         grabando: list = []
         hablando = False
         seguidos = silencio = fuertes = 0
+        if self.pendiente:  # interrumpiste a Jarvis: se sigue grabando desde ahí
+            grabando, hablando, fuertes = list(self.pendiente), True, 10
+            silencio = self.pendiente_silencio
+            self.pendiente = None
 
         while hablando or time.time() < limite:
             if ui:
@@ -490,6 +538,13 @@ class Oido:
                 cuadro = self.cola.get(timeout=0.05)
             except queue.Empty:
                 self.nivel *= 0.8
+                if hablando:  # si el micrófono deja de mandar audio, cuenta como silencio
+                    silencio += 2
+                    if silencio >= 33:
+                        audio = grabando[:len(grabando)] if grabando else None
+                        if audio and fuertes >= 10:
+                            return ("voz", self._a_whisper(audio))
+                        hablando, seguidos = False, 0
                 continue
 
             volumen = float(np.sqrt(np.mean(cuadro.astype(np.float32) ** 2)))
@@ -1326,17 +1381,50 @@ def _proceso_al_frente() -> str:
         return ""
 
 
+_discord = None
+_discord_pendiente = None  # pregunta "¿en qué servidor?" esperando respuesta
+
+
+def discord_rpc():
+    """Conexión RPC con tu Discord, o None si no está configurada."""
+    global _discord
+    if not (DISCORD_CLIENT_ID and DISCORD_CLIENT_SECRET):
+        return None
+    if _discord is None:
+        from discord_rpc import DiscordRPC
+
+        _discord = DiscordRPC(DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET)
+    return _discord
+
+
 @herramienta
 def discord_microfono(accion: str) -> str:
-    """Silencia o activa el micrófono o los auriculares en Discord.
+    """Controla tu micrófono y tus auriculares en Discord.
 
     Args:
-        accion: "microfono" (silencia o activa tu micrófono) o "auriculares"
-            (ensordecer: dejás de escuchar y de hablar).
+        accion: "silenciar" (apaga tu micrófono), "activar" (lo prende),
+            "alternar" (lo cambia), "ensordecer" (dejás de escuchar y de
+            hablar) o "dejar_de_ensordecer".
     """
-    import keyboard
+    accion = normalizar(accion).replace(" ", "_")
+    rpc = discord_rpc()
+    if rpc is not None:
+        try:
+            estado = rpc.estado_voz()
+            if accion.startswith("dejar") or accion in ("desensordecer", "escuchar"):
+                rpc.poner_voz(deaf=False)
+                return "Volviste a escuchar en Discord."
+            if accion.startswith(("ensorde", "auri")):
+                rpc.poner_voz(deaf=not estado.get("deaf") if accion.startswith("auri") else True)
+                return "Te ensordecí en Discord."
+            silenciar = {"silenciar": True, "activar": False}.get(accion, not estado.get("mute"))
+            rpc.poner_voz(mute=silenciar)
+            return "Silencié tu micrófono en Discord." if silenciar else "Activé tu micrófono en Discord."
+        except Exception as e:  # noqa: BLE001
+            print(f"  [discord] RPC no disponible ({e}); uso los atajos de teclado.")
+    import keyboard  # respaldo: los atajos configurados en Discord
 
-    if normalizar(accion).startswith("auri"):
+    if accion.startswith(("ensorde", "auri", "dejar")):
         keyboard.send(DISCORD_TECLA_AURICULARES)
         return "Alterné los auriculares en Discord."
     keyboard.send(DISCORD_TECLA_MICROFONO)
@@ -1344,17 +1432,48 @@ def discord_microfono(accion: str) -> str:
 
 
 @herramienta
-def discord_unirse_canal(canal: str) -> str:
+def discord_salir_canal() -> str:
+    """Sale del canal de voz de Discord en el que estás."""
+    rpc = discord_rpc()
+    if rpc is None:
+        return "Para salir de canales configurá la conexión con Discord en Ajustes."
+    rpc.salir()
+    return "Salí del canal de voz de Discord."
+
+
+@herramienta
+def discord_unirse_canal(canal: str, servidor: str = "") -> str:
     """Se une a un canal de voz de Discord.
 
     Args:
         canal: Nombre del canal de voz, por ejemplo "General" o "Juegos".
+        servidor: Nombre del servidor si el usuario lo dijo; si no, "".
     """
     import keyboard
 
     canal = (canal or DISCORD_CANAL).strip()
     if not canal:
         return "Decime a qué canal de voz querés que me una."
+    global _discord_pendiente
+    rpc = discord_rpc()
+    if rpc is not None:
+        from discord_rpc import CanalAmbiguo
+
+        try:
+            elegido = rpc.entrar(canal, servidor, DISCORD_SERVIDOR)
+            _discord_pendiente = None
+            print(f"  [discord] Entré a «{elegido['nombre']}» del servidor «{elegido['servidor']}» (RPC).")
+            nombre = re.sub(r"[^\w\s-]", "", elegido["nombre"]).strip() or elegido["nombre"]
+            return f"Me uní al canal de voz {nombre} del servidor {elegido['servidor']} en Discord."
+        except CanalAmbiguo as e:
+            servidores = [o["servidor"] for o in e.opciones]
+            _discord_pendiente = {"canal": canal, "servidores": servidores, "hora": time.time()}
+            lista = ", ".join(servidores[:-1]) + " y " + servidores[-1]
+            return f"Hay un canal {canal} en {lista}. ¿En qué servidor?"
+        except Exception as e:  # noqa: BLE001
+            if "no encontré" in str(e):
+                return f"No encontré ningún canal de voz llamado {canal} en tus servidores."
+            print(f"  [discord] RPC no disponible ({e}); pruebo con el buscador de Discord.")
     if not any((p.info["name"] or "").lower() == "discord.exe" for p in psutil.process_iter(["name"])):
         os.startfile("discord://")
         print("  [discord] Abriendo Discord...")
@@ -1468,7 +1587,7 @@ HERRAMIENTAS = [
     buscar_google, abrir_web, abrir_app, cerrar_app, listar_programas_abiertos,
     abrir_carpeta, volumen, estado_pc, ejecutar_comando,
 ]
-HERRAMIENTAS += [discord_microfono, discord_unirse_canal]
+HERRAMIENTAS += [discord_microfono, discord_unirse_canal, discord_salir_canal]
 if SPOTIFY_CLIENT_ID:
     HERRAMIENTAS += [spotify_reproducir, spotify_control]
 if GROQ_API_KEY:  # sin clave, Ollama responde todo solo
@@ -1478,7 +1597,7 @@ HERRAMIENTAS_POR_NOMBRE = {f.__name__: f for f in HERRAMIENTAS}
 # volver a preguntarle al modelo (ahorra una vuelta entera, la mitad del tiempo).
 RESPUESTA_DIRECTA = {"buscar_google", "abrir_web", "abrir_app", "cerrar_app",
                      "abrir_carpeta", "volumen", "spotify_reproducir", "spotify_control",
-                     "discord_microfono", "discord_unirse_canal"}
+                     "discord_microfono", "discord_unirse_canal", "discord_salir_canal"}
 
 INSTRUCCIONES = """Sos Jarvis, un asistente de voz que controla una PC con Windows.
 Respondé siempre en español rioplatense. Tus respuestas se leen en voz alta, así
@@ -1803,8 +1922,16 @@ def al_estilo(texto: str) -> str:
         (r"Puse Spotify al (\d+) %", lambda m: f"Spotify al {m[1]} por ciento, {T}."),
         (r"Está sonando (.+)", lambda m: f"Suena {m[1]}, {T}."),
         (r"Alterné tu micrófono en Discord", lambda m: f"Micrófono de Discord alternado, {T}."),
+        (r"Silencié tu micrófono en Discord", lambda m: f"Micrófono silenciado, {T}."),
+        (r"Activé tu micrófono en Discord", lambda m: f"Micrófono activo, {T}. Lo escuchan."),
+        (r"Te ensordecí en Discord", lambda m: f"Audio de Discord cortado, {T}."),
+        (r"Volviste a escuchar en Discord", lambda m: f"Audio de Discord restablecido, {T}."),
+        (r"Salí del canal de voz de Discord", lambda m: f"Desconectado del canal de voz, {T}."),
         (r"Alterné los auriculares en Discord", lambda m: f"Audio de Discord alternado, {T}."),
+        (r"Me uní al canal de voz (.+) del servidor (.+) en Discord",
+         lambda m: f"Conectado al canal {m[1]} de {m[2]}, {T}."),
         (r"Me uní al canal de voz (.+) en Discord", lambda m: f"Conectado al canal {m[1]}, {T}."),
+        (r"Hay un canal (.+) en (.+)\. ¿En qué servidor\?", lambda m: f"Tiene un canal {m[1]} en {m[2]}, {T}. ¿En cuál?"),
         (r"No encontré (.+)", lambda m: f"Me temo que no encontré {m[1]}, {T}."),
     ]
     for patron, armar in reglas:
@@ -1842,17 +1969,44 @@ def atajo(pedido: str) -> str | None:
     if re.fullmatch(r"(que dia es hoy|que dia es|que fecha es hoy|que fecha es|la fecha)", t):
         return f"Hoy es {DIAS[ahora.weekday()]} {ahora.day} de {MESES[ahora.month - 1]}."
 
+    # Discord: respuesta a "¿en qué servidor?"
+    if _discord_pendiente and time.time() - _discord_pendiente["hora"] < 60:
+        import difflib
+
+        servidores = _discord_pendiente["servidores"]
+        respuesta = re.sub(r"^(?:en |el |del |al |de )+(?:servidor |server )?(?:de )?", "", t).strip()
+        orden = {"primero": 0, "el primero": 0, "segundo": 1, "el segundo": 1, "tercero": 2, "el tercero": 2}
+        elegido = None
+        if respuesta in orden and orden[respuesta] < len(servidores):
+            elegido = servidores[orden[respuesta]]
+        else:
+            norm = [normalizar(x) for x in servidores]
+            coincide = [x for x, n in zip(servidores, norm) if respuesta and (respuesta in n or n in respuesta)]
+            parecido = difflib.get_close_matches(respuesta, norm, n=1, cutoff=0.6)
+            elegido = coincide[0] if coincide else (servidores[norm.index(parecido[0])] if parecido else None)
+        if elegido:
+            return discord_unirse_canal(canal=_discord_pendiente["canal"], servidor=elegido)
+
     # Discord
-    if re.search(r"\b(microfono|mic)\b", t) and re.search(
-            r"\b(silencia|silenciame|mutea|muteame|desmutea|activa|activame|desactiva|apaga|prende|corta)\b", t):
-        return discord_microfono(accion="microfono")
-    if re.search(r"\b(ensordece|ensordeceme|deafen)\b", t) or re.search(r"\b(auriculares|cascos)\b.*discord", t):
-        return discord_microfono(accion="auriculares")
+    if re.search(r"\b(microfono|mic)\b", t):
+        if re.search(r"\b(desmutea|desmuteame|activa|activame|prende|prendeme|habilita|abri)\b", t):
+            return discord_microfono(accion="activar")
+        if re.search(r"\b(silencia|silenciame|mutea|muteame|desactiva|apaga|apagame|corta|cerra)\b", t):
+            return discord_microfono(accion="silenciar")
+    if re.search(r"\b(desensordece|desensordeceme|undeafen)\b", t) or re.search(r"\bdeja de ensordecer", t):
+        return discord_microfono(accion="dejar_de_ensordecer")
+    if re.search(r"\b(ensordece|ensordeceme|deafen)\b", t):
+        return discord_microfono(accion="ensordecer")
+    if re.fullmatch(r"(?:sali|salite|sacame|desconectame|desconectate|colga|corta)"
+                    r"(?: del?| de la)?(?: canal(?: de voz)?| llamada| voz| discord)?(?: de discord)?", t) \
+            and re.search(r"\b(canal|llamada|voz|discord|colga)\b", t):
+        return discord_salir_canal()
     m = re.fullmatch(r"(?:unime|unite|uni|unirme|conectame|conectate|entra|meteme|pasame|metete)"
-                     r" (?:a|al|en|en el)(?: canal(?: de voz)?)?(?: de)? (.+?)(?: (?:en|de) discord)?", t)
+                     r" (?:a|al|en|en el)(?: canal(?: de voz)?)?(?: de)? (.+?)"
+                     r"(?: (?:del servidor|en el servidor) (.+?))?(?: (?:en|de) discord)?", t)
     if m and ("canal" in t or "discord" in t):
         nombre = m.group(1).strip()
-        return discord_unirse_canal(canal="" if nombre == "discord" else nombre)
+        return discord_unirse_canal(canal="" if nombre == "discord" else nombre, servidor=(m.group(2) or "").strip())
 
     # Spotify (solo si está configurado)
     if SPOTIFY_CLIENT_ID:

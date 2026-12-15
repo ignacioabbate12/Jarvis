@@ -1,0 +1,13 @@
+ollama
+faster-whisper
+python-dotenv
+sounddevice
+numpy
+keyboard
+pyttsx3
+psutil
+pillow
+comtypes
+edge-tts
+av
+spotipy
