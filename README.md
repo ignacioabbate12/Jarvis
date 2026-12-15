@@ -29,6 +29,7 @@ Lo despertás con la voz, controla tu PC, pone música, te une a Discord y respo
 | 🎮 **Discord** | Silencia el micrófono y te une a tus canales de voz. |
 | 🌐 **Navegador y web** | Pestañas, videos de YouTube directo, búsquedas en sitios, resumir la página que estás viendo e **investigaciones** con informe y fuentes. |
 | ✍️ **Escribe por vos** | Dicta o redacta texto donde tengas el cursor, crea documentos (Word, texto, tablas) y toma notas. |
+| 🪟 **Ventanas** | Minimiza, maximiza, trae adelante o cierra ventanas, pone YouTube en pantalla completa y las acomoda a un costado o en la otra pantalla. Encuentra pestañas aunque no estén a la vista. |
 | ⏰ **Extras** | Recordatorios y temporizadores (con aviso por voz y notificación), clima, capturas de pantalla y trabajar con lo que copiaste. |
 | 🧠 **Responde preguntas** | Las acciones las resuelve una IA local (gratis, en tu PC) y las preguntas difíciles, una IA más potente en la nube. |
 | 🔵 **Orbe holográfica** | Flota sobre el escritorio y reacciona a tu voz y a la suya. Mientras jugás, se esconde. |
@@ -105,6 +106,7 @@ Ya viene configurado para actualizarse desde **[github.com/ignacioabbate12/Jarvi
 | Clima | *"¿Cómo está el clima?"*, *"¿va a llover mañana?"*, *"¿qué temperatura hace en Córdoba?"* |
 | Captura | *"Sacá una captura de pantalla"* (se guarda en Imágenes/Jarvis y queda copiada) |
 | Lo que copiaste | *"Leeme lo que copié"*, *"resumí lo que copié"*, *"traducí lo que copié al inglés"*, *"corregí lo que copié"* |
+| Ventanas | *"Minimizá Spotify"*, *"pantalla completa de YouTube"*, *"ventana de Discord"*, *"mandá Chrome a la izquierda"*, *"pasá Spotify a la otra pantalla"*, *"minimizá todo"* |
 | Cortarlo | Hablale encima mientras responde (o decí *"no, no, no"*) |
 | Dormirlo | *"Dormite"* (o se duerme solo después de 20 segundos sin hablarle) |
 
@@ -320,7 +322,7 @@ Tu Windows no aceptó la transparencia y Jarvis entró en el modo de respaldo. A
 | `conectar_discord.py` | Conecta tu Discord (una vez) |
 | `discord_rpc.py` | Conexión directa con Discord |
 | `eco.py` | Cancelación de eco (para usar con parlantes) |
-| `habilidades.py` | Navegador, archivos, escritura, investigaciones, recordatorios, clima, capturas |
+| `habilidades.py` | Navegador, ventanas, archivos, escritura, investigaciones, recordatorios, clima, capturas |
 | `probar_microfono.py` | Prueba tu micrófono |
 | `probar_voz.py` | Escuchá y compará voces |
 | `.env.example` | Configuración de ejemplo |

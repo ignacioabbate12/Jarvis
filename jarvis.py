@@ -1640,7 +1640,7 @@ import habilidades as hab  # noqa: E402
 HABILIDADES = [hab.navegador, hab.youtube_reproducir, hab.buscar_en_sitio, hab.leer_pagina,
                hab.crear_archivo, hab.anotar, hab.leer_notas, hab.escribir, hab.investigar,
                hab.recordatorio, hab.recordatorio_a_las, hab.cancelar_recordatorios, hab.clima,
-               hab.captura_pantalla, hab.portapapeles]
+               hab.captura_pantalla, hab.portapapeles, hab.ventana]
 HERRAMIENTAS += [herramienta(f) for f in HABILIDADES]
 HERRAMIENTAS_POR_NOMBRE = {f.__name__: f for f in HERRAMIENTAS}
 # Acciones cuyo resultado ya es una frase lista para decir: no hace falta
@@ -1663,7 +1663,9 @@ Cuando resumas la salida de un comando, contá solo lo importante.
 También podés: controlar el navegador, poner videos de YouTube, buscar en sitios,
 leer la página abierta, crear archivos, anotar, escribir o redactar texto donde
 está el cursor, investigar en internet, poner recordatorios, decir el clima,
-sacar capturas y trabajar con lo que el usuario copió. Usá esas herramientas.
+sacar capturas, trabajar con lo que el usuario copió y manejar ventanas
+(minimizar, maximizar, traer adelante, pantalla completa, moverlas) con la
+herramienta ventana. Usá esas herramientas.
 Si tenés la herramienta preguntar_experto, usala para toda pregunta que pida
 una respuesta elaborada (explicar, aconsejar, redactar, comparar, resolver).
 Para controlar la PC o charla corta, respondé vos."""
@@ -1988,6 +1990,17 @@ def al_estilo(texto: str) -> str:
          r"Volví a la pestaña anterior|Volví a la página anterior|Fui a la página siguiente|Recargué la página|Bajé|Subí|"
          r"Fui al principio de la página|Fui al final de la página|Agrandé la página|Achiqué la página|"
          r"Dejé la página en tamaño normal)", lambda m: f"Hecho, {T}."),
+        (r"Cerré la (pestaña|ventana) de (.+)", lambda m: f"{m[1].capitalize()} de {m[2]} cerrada, {T}."),
+        (r"Minimicé todas las ventanas", lambda m: f"Despejando el escritorio, {T}."),
+        (r"Minimicé (.+)", lambda m: f"{m[1]} minimizado, {T}."),
+        (r"Maximicé (.+)", lambda m: f"Maximizando {m[1]}, {T}."),
+        (r"Restauré (.+)", lambda m: f"{m[1]} restaurado, {T}."),
+        (r"Puse (.+) en pantalla completa", lambda m: f"{m[1]} en pantalla completa, {T}."),
+        (r"Saqué (.+) de pantalla completa", lambda m: f"Saliendo de pantalla completa, {T}."),
+        (r"Puse (.+) a la (izquierda|derecha)", lambda m: f"{m[1]} a la {m[2]}, {T}."),
+        (r"Pasé (.+) a la otra pantalla", lambda m: f"{m[1]} en la otra pantalla, {T}."),
+        (r"Ahí tiene (.+)", lambda m: f"Aquí tiene {m[1]}, {T}."),
+        (r"Cambié a la ventana anterior", lambda m: f"Hecho, {T}."),
         (r"Abrí Google con la búsqueda: (.+)", lambda m: f"Buscando {m[1]} en la red, {T}."),
         (r"Abrí YouTube con la búsqueda: (.+)", lambda m: f"Buscando {m[1]} en YouTube, {T}."),
         (r"Abrí la carpeta (.+)", lambda m: f"Abriendo la carpeta {m[1]}, {T}."),
@@ -2061,11 +2074,77 @@ def _resto(pedido: str, palabras_t: int) -> str:
     return " ".join(palabras[palabras_t:]).strip(" ,.")
 
 
+def atajo_ventanas(t: str) -> str | None:
+    """"Minimizá Spotify", "pantalla completa de YouTube", "ventana de Discord"…"""
+    def programa(texto: str | None) -> str | None:
+        texto = (texto or "").strip()
+        texto = re.sub(r"^(?:el|la|los|las)\s+(?=video|ventana|pestana)", "", texto)
+        texto = re.sub(r"^(?:video|el video)$", "youtube", texto)
+        if re.search(r"\b(y|despues|luego|tambien)\b", texto):
+            return None                      # varios pedidos juntos: mejor el modelo
+        return texto
+
+    if re.fullmatch(r"(?:minimiza|minimizame|baja) (?:todo|todas las ventanas)", t):
+        return hab.ventana("minimizar_todo")
+    if re.fullmatch(r"(?:mostra|mostrame|anda al|ir al|llevame al|volve al)(?: el)? escritorio", t):
+        return hab.ventana("mostrar_escritorio")
+    if re.fullmatch(r"(?:cambia|pasa|volve) (?:de|a la) ventana(?: anterior)?", t):
+        return hab.ventana("cambiar")
+
+    # Salir de pantalla completa (va antes de "pantalla completa")
+    m = re.fullmatch(r"(?:sali|salir|saca|sacale|quita|quitale|desactiva)(?: de)? (?:la )?pantalla completa"
+                     r"(?: (?:de|del|en|a|al) (.+))?", t)
+    if m and programa(m.group(1)) is not None:
+        return hab.ventana("salir_pantalla_completa", programa(m.group(1)))
+    m = (re.fullmatch(r"(?:pone|poneme|pone en|hace|haceme|activa|activame)? ?(?:la |en )?pantalla completa "
+                      r"(?:de|del|en|a|al|con) (.+)", t)
+         or re.fullmatch(r"(?:pone|poneme|pasa|deja) (.+?) en pantalla completa", t))
+    if m and programa(m.group(1)) is not None:
+        return hab.ventana("pantalla_completa", programa(m.group(1)))
+
+    acciones = (("minimizar", r"minimiza|minimizame|minimizar"),
+                ("maximizar", r"maximiza|maximizame|maximizar"),
+                ("restaurar", r"restaura|restaurame"))
+    for accion, verbos in acciones:
+        m = re.fullmatch(rf"(?:{verbos})(?:la|lo)?(?: (.+))?", t)
+        if m and programa(m.group(1)) is not None:
+            return hab.ventana(accion, programa(m.group(1)))
+
+    m = re.fullmatch(r"(?:cerra|cerrame) (?:la |esta )?(ventana|pestana)(?: (?:de|del) (.+))?", t)
+    if m and (m.group(1) == "ventana" or m.group(2)) and programa(m.group(2)) is not None:
+        return hab.ventana("cerrar", programa(m.group(2)))
+
+    m = re.fullmatch(r"(?:pone|poneme|move|movi|manda|mandame|tira|pasa|pasame|lleva) (.+?) "
+                     r"(?:a la|al lado|del lado|hacia la) (izquierda|derecha)", t)
+    if m and programa(m.group(1)) is not None:
+        return hab.ventana(m.group(2), programa(m.group(1)))
+    m = re.fullmatch(r"(?:pone|move|movi|manda|mandame|tira|pasa|pasame|lleva) (.+?) "
+                     r"(?:a|al|en) (?:la )?(?:otra pantalla|otro monitor|segunda pantalla|segundo monitor)", t)
+    if m and programa(m.group(1)) is not None:
+        return hab.ventana("otra_pantalla", programa(m.group(1)))
+
+    # Traer una ventana adelante
+    m = re.fullmatch(r"(?:(?:mostra|mostrame|trae|traeme|abri|abrime|anda a|ir a|cambia a|pasa a|pasame a|"
+                     r"volve a|llevame a|enfoca|pone)(?: la)? )?ventana (?:de|del) (.+)", t)
+    if m and programa(m.group(1)) is not None:
+        return hab.ventana("mostrar", programa(m.group(1)))
+    m = re.fullmatch(r"(?:mostrame|traeme|trae|anda a|cambia a|pasa a|pasame a|volve a|llevame a) (.+)", t)
+    if m and programa(m.group(1)) and hab.es_ventana_conocida(programa(m.group(1))):
+        respuesta = hab.ventana("mostrar", programa(m.group(1)))
+        if not respuesta.startswith("No encontr"):
+            return respuesta              # si no está abierta, sigue el camino normal (abrirla, etc.)
+    return None
+
+
 def atajo_habilidades(pedido: str, t: str) -> str | None:
     """Atajos para las habilidades nuevas (antes del resto, porque capturan
     texto libre que puede tener "y" adentro)."""
     def contenido(m) -> str:
         return _resto(pedido, len(t[:m.start(m.lastindex)].split()))
+
+    respuesta = atajo_ventanas(t)
+    if respuesta is not None:
+        return respuesta
 
     # Recordatorios y temporizadores
     m = re.match(r"(?:recordame|recordarme|avisame|acordame|recorda)(?: que)? (?:en|dentro de) "

@@ -868,3 +868,274 @@ def portapapeles(accion: str, detalle: str) -> str:
         aviso = " Lo dejé copiado, listo para pegar."
         return (resultado if len(resultado) < 400 else resultado[:400] + "…") + aviso
     return resultado
+
+
+# ---------------------------------------------------------------------------
+# 5. Ventanas: minimizar, maximizar, traer adelante, pantalla completa…
+# ---------------------------------------------------------------------------
+# Nombres que la gente dice -> proceso de Windows.
+ALIAS_VENTANAS = {
+    "spotify": ("spotify.exe",), "discord": ("discord.exe",), "steam": ("steamwebhelper.exe", "steam.exe"),
+    "chrome": ("chrome.exe",), "google chrome": ("chrome.exe",), "edge": ("msedge.exe",),
+    "firefox": ("firefox.exe",), "brave": ("brave.exe",), "opera": ("opera.exe", "opera_gx.exe"),
+    "navegador": NAVEGADORES, "el navegador": NAVEGADORES, "internet": NAVEGADORES,
+    "word": ("winword.exe",), "excel": ("excel.exe",), "powerpoint": ("powerpnt.exe",),
+    "bloc de notas": ("notepad.exe",), "notepad": ("notepad.exe",), "calculadora": ("calculatorapp.exe",),
+    "explorador": ("explorer.exe",), "explorador de archivos": ("explorer.exe",), "carpeta": ("explorer.exe",),
+    "visual studio code": ("code.exe",), "vscode": ("code.exe",), "visual": ("code.exe",),
+    "whatsapp": ("whatsapp.exe", "whatsapp.root.exe"), "telegram": ("telegram.exe",),
+    "obs": ("obs64.exe",), "epic": ("epicgameslauncher.exe",), "epic games": ("epicgameslauncher.exe",),
+    "administrador de tareas": ("taskmgr.exe",), "vlc": ("vlc.exe",), "teams": ("ms-teams.exe", "teams.exe"),
+}
+# Sitios que viven en una pestaña del navegador (se buscan por el título).
+SITIOS_VENTANA = {"youtube", "netflix", "twitch", "gmail", "whatsapp web", "instagram", "twitter", "facebook",
+                  "mercado libre", "chatgpt", "github", "wikipedia", "google maps", "prime video", "disney"}
+
+ACCIONES_VENTANA = ("mostrar", "minimizar", "maximizar", "restaurar", "cerrar", "pantalla_completa",
+                    "salir_pantalla_completa", "izquierda", "derecha", "otra_pantalla",
+                    "minimizar_todo", "mostrar_escritorio", "cambiar")
+
+
+def _win():
+    import ctypes
+    return ctypes.windll.user32
+
+
+def _listar_ventanas() -> list[dict]:
+    """Ventanas reales de la barra de tareas (sin las de Jarvis ni las ocultas)."""
+    import ctypes
+    from ctypes import wintypes
+
+    import psutil
+
+    user32 = _win()
+    dwm = ctypes.windll.dwmapi
+    propios = {os.getpid()} | {p.pid for p in psutil.Process().parents()}
+    ventanas = []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def revisar(hwnd, _):
+        largo = user32.GetWindowTextLengthW(hwnd)
+        if not user32.IsWindowVisible(hwnd) or largo == 0:
+            return True
+        if user32.GetWindowLongW(hwnd, -20) & 0x80:          # WS_EX_TOOLWINDOW (la orbe, menús…)
+            return True
+        oculta = ctypes.c_int(0)                               # apps de la tienda "dormidas"
+        dwm.DwmGetWindowAttribute(hwnd, 14, ctypes.byref(oculta), ctypes.sizeof(oculta))
+        if oculta.value:
+            return True
+        pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        if pid.value in propios:
+            return True
+        titulo = ctypes.create_unicode_buffer(largo + 1)
+        user32.GetWindowTextW(hwnd, titulo, largo + 1)
+        try:
+            proceso = psutil.Process(pid.value).name().lower()
+        except psutil.Error:
+            proceso = ""
+        if proceso in ("textinputhost.exe", "shellexperiencehost.exe", "searchhost.exe",
+                       "startmenuexperiencehost.exe", "applicationframehost.exe") and not titulo.value.strip():
+            return True
+        ventanas.append({"hwnd": hwnd, "titulo": titulo.value, "proceso": proceso,
+                         "minimizada": bool(user32.IsIconic(hwnd))})
+        return True
+
+    user32.EnumWindows(revisar, 0)
+    return ventanas                                           # en orden: la de más adelante primero
+
+
+def _titulo(hwnd) -> str:
+    import ctypes
+    user32 = _win()
+    largo = user32.GetWindowTextLengthW(hwnd)
+    buf = ctypes.create_unicode_buffer(largo + 1)
+    user32.GetWindowTextW(hwnd, buf, largo + 1)
+    return buf.value
+
+
+def _ventana_al_frente() -> dict | None:
+    """La ventana activa (si es de Jarvis, la siguiente en la pila)."""
+    ventanas = _listar_ventanas()
+    adelante = _win().GetForegroundWindow()
+    for v in ventanas:
+        if v["hwnd"] == adelante:
+            return v
+    visibles = [v for v in ventanas if not v["minimizada"]]
+    return visibles[0] if visibles else None
+
+
+def _activar(hwnd) -> None:
+    import keyboard
+    user32 = _win()
+    if user32.IsIconic(hwnd):
+        user32.ShowWindow(hwnd, 9)        # SW_RESTORE
+    keyboard.send("alt")                  # Windows sólo deja cambiar el foco después de una tecla
+    user32.SetForegroundWindow(hwnd)
+    time.sleep(0.25)
+
+
+def _mostrar_ventana(hwnd, modo: int) -> None:
+    _win().ShowWindow(hwnd, modo)
+
+
+def _cerrar_ventana(hwnd) -> None:
+    _win().PostMessageW(hwnd, 0x0010, 0, 0)   # WM_CLOSE: como tocar la X (la app puede preguntar si guardar)
+
+
+NOMBRES_LINDOS = {"youtube": "YouTube", "whatsapp": "WhatsApp", "whatsapp web": "WhatsApp Web",
+                  "github": "GitHub", "chatgpt": "ChatGPT", "vscode": "Visual Studio Code", "obs": "OBS",
+                  "vlc": "VLC", "tiktok": "TikTok", "el navegador": "el navegador", "navegador": "el navegador"}
+
+
+def es_ventana_conocida(nombre: str) -> bool:
+    """Para los pedidos sueltos ("traeme X"): sólo programas o sitios conocidos,
+    o algo que ya está abierto con ese nombre."""
+    nombre = re.sub(r"^(?:el|la)\s+", "", _normalizar(nombre))
+    if nombre in ALIAS_VENTANAS or nombre in SITIOS_VENTANA:
+        return True
+    try:
+        return any(nombre == v["proceso"].removesuffix(".exe") or (len(nombre) > 3 and nombre in _normalizar(v["titulo"]))
+                   for v in _listar_ventanas())
+    except Exception:
+        return False
+
+
+def _nombre_lindo(v: dict, buscado: str = "") -> str:
+    if buscado:
+        return NOMBRES_LINDOS.get(buscado) or " ".join(p if p in ("de", "del") else p.capitalize()
+                                                    for p in buscado.split())
+    nombre = v["proceso"].removesuffix(".exe")
+    return {"msedge": "Edge", "winword": "Word", "powerpnt": "PowerPoint", "explorer": "el explorador",
+            "code": "Visual Studio Code"}.get(nombre, nombre.capitalize())
+
+
+def _buscar_pestana(nombre: str, ventanas: list[dict]) -> dict | None:
+    """Recorre las pestañas de cada navegador (Ctrl+Tab) hasta encontrar una
+    cuyo título tenga ese nombre. Deja esa pestaña elegida."""
+    import keyboard
+    for v in [v for v in ventanas if v["proceso"] in NAVEGADORES]:
+        _activar(v["hwnd"])
+        inicio = _titulo(v["hwnd"])
+        for _ in range(30):
+            keyboard.send("ctrl+tab")
+            time.sleep(0.15)
+            titulo = _titulo(v["hwnd"])
+            if nombre in _normalizar(titulo):
+                return dict(v, titulo=titulo)
+            if titulo == inicio:          # dimos toda la vuelta
+                break
+    return None
+
+
+def _buscar_ventana(nombre: str, ventanas: list[dict]) -> tuple[dict | None, bool]:
+    """Devuelve (ventana, es_pestana). Busca por programa y por título."""
+    nombre = _normalizar(nombre)
+    nombre = re.sub(r"^(?:el|la|los|las|de|del)\s+", "", nombre).strip()
+    procesos = ALIAS_VENTANAS.get(nombre)
+    sin_exe = lambda v: v["proceso"].removesuffix(".exe")  # noqa: E731
+    # 1) Por el programa
+    candidatas = [v for v in ventanas if (procesos and v["proceso"] in procesos)
+                  or (not procesos and nombre and nombre.replace(" ", "") == sin_exe(v))]
+    # 2) Por el título (sirve para la pestaña activa de un navegador: "… - YouTube")
+    if not candidatas and nombre:
+        candidatas = [v for v in ventanas if nombre in _normalizar(v["titulo"])]
+    # 3) Por parte del nombre del programa ("visual" -> code.exe ya está en alias; "obs" -> obs64)
+    if not candidatas and len(nombre) >= 3:
+        candidatas = [v for v in ventanas if sin_exe(v).startswith(nombre.replace(" ", ""))]
+    if candidatas:
+        # Si hay varias del mismo programa, la que no está minimizada primero.
+        candidatas.sort(key=lambda v: v["minimizada"])
+        return candidatas[0], False
+    # 4) Una pestaña escondida de algún navegador
+    if nombre in SITIOS_VENTANA or not procesos:
+        pestana = _buscar_pestana(nombre, ventanas)
+        if pestana:
+            return pestana, True
+    return None, False
+
+
+def ventana(accion: str, programa: str = "") -> str:
+    """Controla las ventanas abiertas: minimizar, maximizar, traer adelante,
+    pantalla completa, mover a un costado o a la otra pantalla, cerrar.
+
+    Args:
+        accion: una de: "mostrar" (traerla adelante), "minimizar", "maximizar",
+            "restaurar", "cerrar", "pantalla_completa", "salir_pantalla_completa",
+            "izquierda", "derecha", "otra_pantalla", "minimizar_todo",
+            "mostrar_escritorio", "cambiar" (a la ventana anterior).
+        programa: el programa o sitio, por ejemplo "spotify", "youtube",
+            "chrome", "discord". Vacío = la ventana que está adelante.
+    """
+    import keyboard
+
+    accion = _normalizar(accion).replace(" ", "_")
+    if accion not in ACCIONES_VENTANA:
+        return "No conozco esa acción de ventanas."
+    if os.name != "nt" and not getattr(_listar_ventanas, "_prueba", False):
+        return "Sólo puedo manejar ventanas en Windows."
+    if accion == "minimizar_todo":
+        keyboard.send("windows+m")
+        return "Minimicé todas las ventanas."
+    if accion == "mostrar_escritorio":
+        keyboard.send("windows+d")
+        return "Ahí tiene el escritorio."
+    if accion == "cambiar":
+        keyboard.send("alt+tab")
+        return "Cambié a la ventana anterior."
+
+    ventanas = _listar_ventanas()
+    buscado = _normalizar(programa)
+    buscado = re.sub(r"^(?:la ventana de|la ventana del|ventana de|el|la)\s+", "", buscado).strip()
+    if buscado in ("", "esta", "esto", "este", "la ventana", "esta ventana", "la actual", "actual"):
+        v, pestana, buscado = _ventana_al_frente(), False, ""
+        if not v:
+            return "No hay ninguna ventana abierta."
+    else:
+        v, pestana = _buscar_ventana(buscado, ventanas)
+        if not v:
+            return f"No encontré ninguna ventana de {_nombre_lindo({}, buscado)}."
+    hwnd, nombre = v["hwnd"], _nombre_lindo(v, buscado)
+    es_youtube = "youtube" in _normalizar(v["titulo"]) and v["proceso"] in NAVEGADORES
+
+    if accion == "minimizar":
+        _mostrar_ventana(hwnd, 6)                  # SW_MINIMIZE
+        return f"Minimicé {nombre}."
+    if accion == "cerrar":
+        if pestana or (buscado in SITIOS_VENTANA and v["proceso"] in NAVEGADORES):
+            if not pestana:
+                _activar(hwnd)
+            keyboard.send("ctrl+w")                # sólo esa pestaña, no todo el navegador
+            return f"Cerré la pestaña de {nombre}."
+        _cerrar_ventana(hwnd)
+        return f"Cerré la ventana de {nombre}."
+    if accion == "maximizar":
+        _activar(hwnd)
+        _mostrar_ventana(hwnd, 3)                  # SW_MAXIMIZE
+        return f"Maximicé {nombre}."
+    if accion == "restaurar":
+        _activar(hwnd)
+        _mostrar_ventana(hwnd, 9)                  # SW_RESTORE
+        return f"Restauré {nombre}."
+    if accion in ("izquierda", "derecha"):
+        _activar(hwnd)
+        keyboard.send(f"windows+{'left' if accion == 'izquierda' else 'right'}")
+        return f"Puse {nombre} a la {accion}."
+    if accion == "otra_pantalla":
+        _activar(hwnd)
+        keyboard.send("windows+shift+right")
+        return f"Pasé {nombre} a la otra pantalla."
+    if accion == "pantalla_completa":
+        _activar(hwnd)
+        if es_youtube:
+            keyboard.send("f")                     # pantalla completa del video
+        else:
+            keyboard.send("f11")
+        return f"Puse {nombre} en pantalla completa."
+    if accion == "salir_pantalla_completa":
+        _activar(hwnd)
+        keyboard.send("esc" if es_youtube else "f11")
+        return f"Saqué {nombre} de pantalla completa."
+    # mostrar
+    _activar(hwnd)
+    return f"Ahí tiene {nombre}."
